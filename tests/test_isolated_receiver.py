@@ -72,7 +72,21 @@ class ReceiverTest(unittest.TestCase):
 
         self.assertEqual(self.post("/character", token, druid)[0], 200)
         self.assertEqual(self.post("/character", token, hunter)[0], 403)
-        self.assertEqual(self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {**druid, "code": "SYNTHETIC_CLAIM"})[0], 403)
+        with sqlite3.connect(self.db) as con:
+            hashes_before = con.execute(
+                "SELECT token_hash FROM client_tokens WHERE character_name='Druid' AND revoked_at IS NULL ORDER BY token_hash"
+            ).fetchall()
+        repeat_status, repeat_body = self.post(
+            "/claim", "SYNTHETIC_SHARED_TOKEN", {**druid, "code": "SYNTHETIC_CLAIM"}
+        )
+        self.assertEqual(repeat_status, 409)
+        self.assertEqual(repeat_body["status"], "claim_already_used")
+        with sqlite3.connect(self.db) as con:
+            hashes_after = con.execute(
+                "SELECT token_hash FROM client_tokens WHERE character_name='Druid' AND revoked_at IS NULL ORDER BY token_hash"
+            ).fetchall()
+        self.assertEqual(hashes_before, hashes_after)
+        self.assertEqual(len(hashes_after), 1)
 
         with sqlite3.connect(self.db) as con:
             level, owner = con.execute(

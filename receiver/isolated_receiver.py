@@ -116,12 +116,15 @@ def create_handler(db_path: Path, shared_token: str):
             with _db(db_path) as con:
                 con.execute("BEGIN IMMEDIATE")
                 code_row = con.execute(
-                    """SELECT discord_user_id FROM claim_codes
-                       WHERE code_hash = ? AND used_at IS NULL
-                       AND expires_at > CURRENT_TIMESTAMP""", (digest(code),)
+                    """SELECT discord_user_id, used_at, expires_at FROM claim_codes
+                       WHERE code_hash = ?""", (digest(code),)
                 ).fetchone()
                 if code_row is None:
                     return self.reply(403, {"status": "invalid_claim"})
+                if code_row["used_at"] is not None:
+                    return self.reply(409, {"status": "claim_already_used"})
+                if code_row["expires_at"] <= datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"):
+                    return self.reply(403, {"status": "claim_expired"})
                 character = con.execute(
                     "SELECT claimed_by FROM characters WHERE name=? AND realm=?",
                     (name, realm)

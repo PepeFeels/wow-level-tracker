@@ -33,11 +33,11 @@ Designen är inspirerad av **World of Warcraft Classic**: mörkblå paneler, dis
 
 | Spelare | Karaktär | Klass | Level |
 |---|---|---|---:|
-| Pepe Feels | Womba | Druid | 21 |
-| Pepe Feels | Pepe | Hunter | 12 |
-| Luna Shade | Moonpaw | Priest | 28 |
-| Grim Oak | Barkhide | Warrior | 34 |
-| Grim Oak | Thorn | Rogue | 18 |
+| User1 | Character1 | Druid | 21 |
+| User1 | Character2 | Hunter | 12 |
+| User2 | Character3 | Priest | 28 |
+| User3 | Character4 | Warrior | 34 |
+| User3 | Character5 | Rogue | 18 |
 
 *Tabellen är exempeldata och visar inga verkliga medlemmars aktuella nivåer.*
 
@@ -103,9 +103,9 @@ Målet är att du ska kunna samla en eller flera karaktärer under samma använd
 Exempel:
 
 ```text
-Pepe Feels
-  Womba  · Druid  · Level 21
-  Pepe   · Hunter · Level 12
+User1
+  Character1 · Druid  · Level 21
+  Character2 · Hunter · Level 12
 ```
 
 En karaktär får bara kopplas till rätt ägare. Kopplingen får inte göras enbart genom att skriva någon annans namn. Vid byte av konto, ominstallation eller förlorad koppling ska det finnas ett säkert återställningsflöde.

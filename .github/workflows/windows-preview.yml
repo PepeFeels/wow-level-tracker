@@ -1,0 +1,40 @@
+name: Windows preview build (manual, no release)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-preview:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Use Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install preview-build dependencies
+        shell: pwsh
+        run: python -m pip install "pyinstaller>=6,<7" tzdata
+      - name: Run tests and build preview EXE
+        shell: pwsh
+        run: ./windows/build-preview.ps1 -Python python
+      - name: Verify preview exists and print hash
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/WoWLevelTrackerPreview.exe)) {
+            throw "Preview executable missing"
+          }
+          Get-FileHash dist/WoWLevelTrackerPreview.exe -Algorithm SHA256 |
+            Select-Object Algorithm, Hash
+      - name: Upload private short-lived development artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wow-level-tracker-windows-preview-not-for-distribution
+          path: dist/WoWLevelTrackerPreview.exe
+          retention-days: 3
+          if-no-files-found: error

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from contextlib import contextmanager
 import json
 import os
 import secrets
@@ -24,10 +25,16 @@ def _text(value: object, max_length: int = 80) -> bool:
     return isinstance(value, str) and 0 < len(value) <= max_length
 
 
-def _db(path: Path) -> sqlite3.Connection:
+@contextmanager
+def _db(path: Path):
+    """Commit/rollback and ALWAYS close, including on Windows file-locking SQLite."""
     connection = sqlite3.connect(str(path), timeout=5)
     connection.row_factory = sqlite3.Row
-    return connection
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 def init_test_db(path: Path) -> None:

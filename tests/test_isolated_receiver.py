@@ -134,6 +134,50 @@ class ReceiverTest(unittest.TestCase):
             **payload, "code": "BAD_CODE"
         })[0], 403)
 
+    def test_iso8601_expired_claim_is_rejected_without_consuming_code(self):
+        # The Discord bot writes aware ISO 8601 timestamps using isoformat().
+        # Lexical comparisons against SQLite-style timestamps incorrectly
+        # treat past ISO timestamps on the same day as future dates.
+        code = "EXPIRED_ISO_CLAIM"
+        with sqlite3.connect(self.db) as con:
+            con.execute(
+                "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) "
+                "VALUES (?,?,?,?)",
+                (digest(code), "synthetic-user",
+                 (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
+                 (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()),
+            )
+        status, body = self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {
+            "name": "Hunter", "realm": "Test-Realm",
+            "class": "HUNTER", "level": 10, "code": code,
+        })
+        self.assertEqual(status, 403)
+        self.assertEqual(body["status"], "claim_expired")
+        with sqlite3.connect(self.db) as con:
+            self.assertIsNone(con.execute(
+                "SELECT used_at FROM claim_codes WHERE code_hash=?", (digest(code),)
+            ).fetchone()[0])
+            self.assertIsNone(con.execute(
+                "SELECT claimed_by FROM characters WHERE name='Hunter'"
+            ).fetchone()[0])
+
+    def test_iso8601_future_claim_is_accepted(self):
+        code = "FUTURE_ISO_CLAIM"
+        with sqlite3.connect(self.db) as con:
+            con.execute(
+                "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) "
+                "VALUES (?,?,?,?)",
+                (digest(code), "synthetic-second-user",
+                 datetime.now(timezone.utc).isoformat(),
+                 (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()),
+            )
+        status, response = self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {
+            "name": "Hunter", "realm": "Test-Realm",
+            "class": "HUNTER", "level": 10, "code": code,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(response["status"], "claimed")
+
     def test_invalid_level_rejected(self):
         payload = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 999}
         self.assertEqual(self.post("/character", "ANY_TOKEN", payload)[0], 400)

@@ -1,5 +1,6 @@
 """HTTP-level tests run only against synthetic temp databases on localhost."""
 import hashlib
+from contextlib import contextmanager
 import json
 import sqlite3
 import sys
@@ -16,13 +17,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "receiver"))
 from isolated_receiver import create_handler, digest, init_test_db
 
 
+@contextmanager
+def open_test_db(path):
+    """Close DB handles explicitly; SQLite files are not deletable while open on Windows."""
+    con = sqlite3.connect(path)
+    try:
+        with con:
+            yield con
+    finally:
+        con.close()
+
+
 class ReceiverTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / "synthetic-test.db"
         init_test_db(self.db)
         self.addCleanup(self.tmp.cleanup)
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             for name, klass in [("Druid", "DRUID"), ("Hunter", "HUNTER")]:
                 con.execute(
                     "INSERT INTO characters(name,realm,class_name,level,claimed_by) VALUES (?,?,?,?,NULL)",
@@ -72,7 +84,7 @@ class ReceiverTest(unittest.TestCase):
 
         self.assertEqual(self.post("/character", token, druid)[0], 200)
         self.assertEqual(self.post("/character", token, hunter)[0], 403)
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             hashes_before = con.execute(
                 "SELECT token_hash FROM client_tokens WHERE character_name='Druid' AND revoked_at IS NULL ORDER BY token_hash"
             ).fetchall()
@@ -81,14 +93,14 @@ class ReceiverTest(unittest.TestCase):
         )
         self.assertEqual(repeat_status, 409)
         self.assertEqual(repeat_body["status"], "claim_already_used")
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             hashes_after = con.execute(
                 "SELECT token_hash FROM client_tokens WHERE character_name='Druid' AND revoked_at IS NULL ORDER BY token_hash"
             ).fetchall()
         self.assertEqual(hashes_before, hashes_after)
         self.assertEqual(len(hashes_after), 1)
 
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             level, owner = con.execute(
                 "SELECT level,claimed_by FROM characters WHERE name='Druid'"
             ).fetchone()
@@ -102,7 +114,7 @@ class ReceiverTest(unittest.TestCase):
 
     def test_revoked_token_is_rejected(self):
         token = "SYNTHETIC_REVOKED_TOKEN"
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             con.execute("UPDATE characters SET claimed_by='synthetic-discord-id' WHERE name='Druid'")
             con.execute(
                 "INSERT INTO client_tokens(token_hash,character_name,character_realm,created_at,revoked_at) VALUES (?,?,?,?,?)",
@@ -114,7 +126,7 @@ class ReceiverTest(unittest.TestCase):
 
     def test_reclaim_rotates_old_token(self):
         old = "SYNTHETIC_OLD_TOKEN"
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             con.execute("UPDATE characters SET claimed_by='synthetic-discord-id' WHERE name='Druid'")
             con.execute(
                 "INSERT INTO client_tokens(token_hash,character_name,character_realm,created_at) VALUES (?,?,?,?)",
@@ -139,7 +151,7 @@ class ReceiverTest(unittest.TestCase):
         # Lexical comparisons against SQLite-style timestamps incorrectly
         # treat past ISO timestamps on the same day as future dates.
         code = "EXPIRED_ISO_CLAIM"
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             con.execute(
                 "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) "
                 "VALUES (?,?,?,?)",
@@ -153,7 +165,7 @@ class ReceiverTest(unittest.TestCase):
         })
         self.assertEqual(status, 403)
         self.assertEqual(body["status"], "claim_expired")
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             self.assertIsNone(con.execute(
                 "SELECT used_at FROM claim_codes WHERE code_hash=?", (digest(code),)
             ).fetchone()[0])
@@ -163,7 +175,7 @@ class ReceiverTest(unittest.TestCase):
 
     def test_iso8601_future_claim_is_accepted(self):
         code = "FUTURE_ISO_CLAIM"
-        with sqlite3.connect(self.db) as con:
+        with open_test_db(self.db) as con:
             con.execute(
                 "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) "
                 "VALUES (?,?,?,?)",

@@ -1,0 +1,129 @@
+"""HTTP-level tests run only against synthetic temp databases on localhost."""
+import hashlib
+import json
+import sqlite3
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "receiver"))
+from isolated_receiver import create_handler, digest, init_test_db
+
+
+class ReceiverTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "synthetic-test.db"
+        init_test_db(self.db)
+        self.addCleanup(self.tmp.cleanup)
+        with sqlite3.connect(self.db) as con:
+            for name, klass in [("Druid", "DRUID"), ("Hunter", "HUNTER")]:
+                con.execute(
+                    "INSERT INTO characters(name,realm,class_name,level,claimed_by) VALUES (?,?,?,?,NULL)",
+                    (name, "Test-Realm", klass, 8)
+                )
+            con.execute(
+                "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) VALUES (?,?,?,?)",
+                (digest("SYNTHETIC_CLAIM"), "synthetic-discord-id",
+                 "2026-01-01 00:00:00",
+                 (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S"))
+            )
+        self.server = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            create_handler(self.db, "SYNTHETIC_SHARED_TOKEN")
+        )
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def post(self, route, token, data):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.server.server_port}{route}",
+            method="POST",
+            data=json.dumps(data).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=3) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    def test_claim_and_per_character_authorization(self):
+        druid = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 12}
+        hunter = {"name": "Hunter", "realm": "Test-Realm", "class": "HUNTER", "level": 14}
+        self.assertEqual(self.post("/character", "SYNTHETIC_SHARED_TOKEN", druid)[0], 401)
+        self.assertEqual(self.post("/claim", "WRONG_SHARED", {**druid, "code": "SYNTHETIC_CLAIM"})[0], 401)
+        status, result = self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {**druid, "code": "SYNTHETIC_CLAIM"})
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "claimed")
+        token = result["client_token"]
+        self.assertTrue(len(token) >= 32)
+
+        self.assertEqual(self.post("/character", token, druid)[0], 200)
+        self.assertEqual(self.post("/character", token, hunter)[0], 403)
+        self.assertEqual(self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {**druid, "code": "SYNTHETIC_CLAIM"})[0], 403)
+
+        with sqlite3.connect(self.db) as con:
+            level, owner = con.execute(
+                "SELECT level,claimed_by FROM characters WHERE name='Druid'"
+            ).fetchone()
+            hunter_level = con.execute(
+                "SELECT level FROM characters WHERE name='Hunter'"
+            ).fetchone()[0]
+            stored_hash = con.execute("SELECT token_hash FROM client_tokens").fetchone()[0]
+        self.assertEqual((level, owner, hunter_level), (12, "synthetic-discord-id", 8))
+        self.assertEqual(stored_hash, hashlib.sha256(token.encode()).hexdigest())
+        self.assertNotEqual(stored_hash, token)
+
+    def test_revoked_token_is_rejected(self):
+        token = "SYNTHETIC_REVOKED_TOKEN"
+        with sqlite3.connect(self.db) as con:
+            con.execute("UPDATE characters SET claimed_by='synthetic-discord-id' WHERE name='Druid'")
+            con.execute(
+                "INSERT INTO client_tokens(token_hash,character_name,character_realm,created_at,revoked_at) VALUES (?,?,?,?,?)",
+                (digest(token), "Druid", "Test-Realm", "2026-01-01 00:00:00", "2026-01-02 00:00:00")
+            )
+        self.assertEqual(self.post("/character", token, {
+            "name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 20
+        })[0], 401)
+
+    def test_reclaim_rotates_old_token(self):
+        old = "SYNTHETIC_OLD_TOKEN"
+        with sqlite3.connect(self.db) as con:
+            con.execute("UPDATE characters SET claimed_by='synthetic-discord-id' WHERE name='Druid'")
+            con.execute(
+                "INSERT INTO client_tokens(token_hash,character_name,character_realm,created_at) VALUES (?,?,?,?)",
+                (digest(old), "Druid", "Test-Realm", "2026-01-01 00:00:00")
+            )
+        data = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 19, "code": "SYNTHETIC_CLAIM"}
+        status, result = self.post("/claim", "SYNTHETIC_SHARED_TOKEN", data)
+        self.assertEqual(status, 200)
+        payload = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 19}
+        self.assertEqual(self.post("/character", old, payload)[0], 401)
+        self.assertEqual(self.post("/character", result["client_token"], payload)[0], 200)
+
+    def test_invalid_or_unclaimed_character(self):
+        payload = {"name": "Hunter", "realm": "Test-Realm", "class": "HUNTER", "level": 12}
+        self.assertEqual(self.post("/character", "UNKNOWN_TOKEN", payload)[0], 401)
+        self.assertEqual(self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {
+            **payload, "code": "BAD_CODE"
+        })[0], 403)
+
+    def test_invalid_level_rejected(self):
+        payload = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 999}
+        self.assertEqual(self.post("/character", "ANY_TOKEN", payload)[0], 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,111 @@
+"""Candidate client tests; no real tokens, WoW data or network calls."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "windows"))
+import level_client_candidate as client
+
+
+SYNTHETIC_LUA = """
+GuildLevelTrackerDB = {
+ ["characters"] = {
+  ["Druid"] = { ["name"] = "Druid", ["realm"] = "Test-Realm",
+    ["class"] = "DRUID", ["level"] = 19 },
+  ["Hunter"] = { ["name"] = "Hunter", ["realm"] = "Test-Realm",
+    ["class"] = "HUNTER", ["level"] = 8 },
+ },
+ ["claim"] = {
+  ["Test-Realm-Druid"] = { ["code"] = "SYNTHETIC_CODE_ONLY", ["createdAt"] = "2026-10-22" },
+ }
+}
+"""
+
+
+class ClientTests(unittest.TestCase):
+    def test_character_and_claim_parsing(self):
+        characters = client.parse_characters(SYNTHETIC_LUA)
+        self.assertEqual(len(characters), 2)
+        self.assertEqual(client.parse_claims(SYNTHETIC_LUA), [
+            {"code": "SYNTHETIC_CODE_ONLY", "name": "Druid", "realm": "Test-Realm"}
+        ])
+
+    def test_claim_uses_shared_token_updates_use_per_character_tokens(self):
+        requests = []
+
+        def sender(endpoint, route, token, payload):
+            requests.append((route, token, dict(payload)))
+            if route == "/claim":
+                return 200, {"status": "claimed", "client_token": "SYNTHETIC_DRUID_TOKEN"}
+            return 200, {"status": "saved"}
+
+        with tempfile.TemporaryDirectory() as folder:
+            token_file = Path(folder) / "client_tokens.json"
+            tokens = {"Hunter|Test-Realm": "SYNTHETIC_HUNTER_TOKEN"}
+            stats = client.process(
+                SYNTHETIC_LUA, shared="SYNTHETIC_SHARED_TOKEN",
+                tokens=tokens, endpoint="http://127.0.0.1:8768",
+                token_path=token_file, sender=sender,
+            )
+            self.assertEqual(stats, {
+                "characters": 2, "claimed": 1, "sent": 2, "skipped": 0, "failed": 0
+            })
+            self.assertEqual(len(requests), 3)
+            self.assertEqual(requests[0][0:2], ("/claim", "SYNTHETIC_SHARED_TOKEN"))
+            self.assertNotIn("code", requests[1][2])
+            self.assertNotIn("code", requests[2][2])
+            self.assertEqual(
+                {(route, token) for route, token, _ in requests if route == "/character"},
+                {("/character", "SYNTHETIC_DRUID_TOKEN"),
+                 ("/character", "SYNTHETIC_HUNTER_TOKEN")},
+            )
+            self.assertEqual(client.load_tokens(token_file)["Druid|Test-Realm"],
+                             "SYNTHETIC_DRUID_TOKEN")
+
+    def test_missing_individual_token_skips_character(self):
+        calls = []
+
+        def sender(endpoint, route, token, payload):
+            calls.append((route, token))
+            return 200, {"status": "saved"}
+
+        synthetic_no_claim = SYNTHETIC_LUA.replace(
+            '["code"] = "SYNTHETIC_CODE_ONLY"', '["note"] = "no claim"'
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            stats = client.process(
+                synthetic_no_claim, shared="SYNTHETIC_SHARED_TOKEN",
+                tokens={}, endpoint="http://127.0.0.1:8768",
+                token_path=Path(folder) / "tokens.json", sender=sender,
+            )
+        self.assertEqual(stats["skipped"], 2)
+        self.assertEqual(calls, [])
+
+    def test_no_production_endpoint_by_default(self):
+        with patch.dict(client.os.environ, {"WOW_LEVEL_TRACKER_API_BASE": ""}):
+            with self.assertRaises(SystemExit):
+                client.api_base()
+
+    def test_token_file_errors_fail_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            invalid = Path(folder) / "tokens.json"
+            invalid.write_text("not json", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                client.load_tokens(invalid)
+
+    def test_incomplete_character_causes_no_requests(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(SystemExit):
+                client.process(
+                    '["name"] = "Incomplete"',
+                    shared="SHARED", tokens={},
+                    endpoint="http://127.0.0.1:8768",
+                    token_path=Path(folder) / "tokens.json",
+                    sender=lambda *_: self.fail("Unexpected request"),
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7,7 +7,9 @@ This repository is a **development and test workspace**. It does not currently d
 - Do not modify the running Ubuntu receiver, the Discord bot, systemd services, production environment files, or `guild_levels.db` until an explicitly approved deployment.
 - Never upload real API tokens, per-character tokens, Discord bot tokens, claim codes, live SavedVariables, production databases, `.env` files, or backups.
 - Keep sample fixtures synthetic. Never print tokens or claim codes in CI logs.
-- Preserve existing Discord character links and database schema when planning the migration.
+- The owner has confirmed existing production rows are disposable test data, but any reset must be part of an explicitly approved migration after a verified backup.
+- Preserve the live database schema and Discord panel behavior until the migration is tested.
+- Never distribute the current common API_TOKEN inside guild members' clients.
 - Test authorization, token revocation, and cross-character isolation against an isolated test DB before deployment.
 
 ## Proposed rollout
@@ -19,4 +21,4 @@ This repository is a **development and test workspace**. It does not currently d
 6. Roll out the Windows client and receiver in a coordinated, recoverable sequence.
 
 ## Current state
-Initial repository safety scaffolding only. CI checks code quality, not live services.
+Repository contains tested isolated client and receiver candidates. A synthetic Windows-to-Ubuntu end-to-end test passed on 2026-10-22. Production has not been deployed. See [release plan](RELEASE-PLAN.md) for blockers and next steps. GitHub CI checks test code; not live services.

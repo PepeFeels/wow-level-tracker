@@ -1,0 +1,49 @@
+name: Python checks
+
+on:
+  push:
+    branches: [main, "setup/**", "feature/**", "fix/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-and-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile tracked Python source
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib
+          import py_compile
+          sources = sorted(
+              p for p in pathlib.Path(".").rglob("*.py")
+              if not any(part in {".git", ".venv", "venv", "__pycache__"} for part in p.parts)
+          )
+          for path in sources:
+              py_compile.compile(str(path), doraise=True)
+              print(f"OK: {path}")
+          print(f"Checked {len(sources)} Python file(s).")
+          PY
+      - name: Run unit tests when present
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+          tests = pathlib.Path("tests")
+          if tests.is_dir() and list(tests.glob("test*.py")):
+              raise SystemExit(subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"]))
+          print("No unit tests yet; skipping.")
+          PY

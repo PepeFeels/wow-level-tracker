@@ -1,0 +1,39 @@
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+server.env
+*.token
+*token*.json
+*secret*.json
+*.pem
+*.key
+
+# Runtime databases, exports, backups and WoW SavedVariables
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.bak
+*.backup
+*.log
+GuildLevelTracker.lua
+SavedVariables/
+backups/
+data/
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.mypy_cache/
+.coverage
+
+# Editors / operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

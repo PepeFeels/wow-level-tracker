@@ -123,7 +123,13 @@ def create_handler(db_path: Path, shared_token: str):
                     return self.reply(403, {"status": "invalid_claim"})
                 if code_row["used_at"] is not None:
                     return self.reply(409, {"status": "claim_already_used"})
-                if code_row["expires_at"] <= datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"):
+                try:
+                    expiry = datetime.fromisoformat(code_row["expires_at"])
+                    if expiry.tzinfo is None:
+                        expiry = expiry.replace(tzinfo=timezone.utc)
+                except (TypeError, ValueError):
+                    return self.reply(403, {"status": "invalid_claim"})
+                if datetime.now(timezone.utc) >= expiry:
                     return self.reply(403, {"status": "claim_expired"})
                 character = con.execute(
                     "SELECT claimed_by FROM characters WHERE name=? AND realm=?",

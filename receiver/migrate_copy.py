@@ -117,7 +117,7 @@ def migrate(source: Path, destination: Path):
                 if new.execute("SELECT COUNT(*) FROM characters").fetchone()[0] != len(rows):
                     raise ValueError("Character count mismatch")
             # Persist the completed SQLite file before making it visible.
-            with open(temporary, "rb") as finished:
+            with open(temporary, "r+b") as finished:
                 os.fsync(finished.fileno())
             # Atomic no-clobber publication. Unlike os.replace(), os.link()
             # fails if another process created destination in the meantime.

@@ -37,8 +37,8 @@ class ReceiverTest(unittest.TestCase):
         with open_test_db(self.db) as con:
             for name, klass in [("Druid", "DRUID"), ("Hunter", "HUNTER")]:
                 con.execute(
-                    "INSERT INTO characters(name,realm,class_name,level,claimed_by) VALUES (?,?,?,?,NULL)",
-                    (name, "Test-Realm", klass, 8)
+                    "INSERT INTO characters(name,realm,class_name,level,claimed_by,ownership_approved_by) VALUES (?,?,?,?,NULL,?)",
+                    (name, "Test-Realm", klass, 8, "synthetic-discord-id" if name == "Druid" else None)
                 )
             con.execute(
                 "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) VALUES (?,?,?,?)",
@@ -201,12 +201,28 @@ class ReceiverTest(unittest.TestCase):
                  datetime.now(timezone.utc).isoformat(),
                  (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()),
             )
+        with open_test_db(self.db) as con:
+            con.execute("UPDATE characters SET ownership_approved_by=? WHERE name=? AND realm=?",
+                        ("synthetic-second-user", "Hunter", "Test-Realm"))
         status, response = self.post("/claim", None, {
             "name": "Hunter", "realm": "Test-Realm",
             "class": "HUNTER", "level": 10, "code": code,
         })
         self.assertEqual(status, 200)
         self.assertEqual(response["status"], "claimed")
+
+    def test_unapproved_claim_is_denied_without_consuming_code(self):
+        payload = {"name": "Hunter", "realm": "Test-Realm",
+                   "class": "HUNTER", "level": 12, "code": "SYNTHETIC_CLAIM"}
+        status, body = self.post("/claim", None, payload)
+        self.assertEqual(status, 403)
+        self.assertEqual(body["status"], "ownership_not_approved")
+        with open_test_db(self.db) as con:
+            self.assertIsNone(con.execute(
+                "SELECT used_at FROM claim_codes WHERE code_hash=?",
+                (digest("SYNTHETIC_CLAIM"),)).fetchone()[0])
+            self.assertEqual(con.execute(
+                "SELECT COUNT(*) FROM client_tokens").fetchone()[0], 0)
 
     def test_invalid_level_rejected(self):
         payload = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 999}

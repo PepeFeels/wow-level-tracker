@@ -1,5 +1,6 @@
 """Copy-only migration tests. All databases are synthetic temporary files."""
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ class MigrationTest(unittest.TestCase):
         self.dest = Path(self.temp.name) / "new.db"
 
     def legacy(self):
-        with sqlite3.connect(self.source) as con:
+        with closing(sqlite3.connect(self.source)) as con, con:
             con.execute("""CREATE TABLE characters (
                 name TEXT, realm TEXT, class_name TEXT, level INTEGER,
                 updated_at TEXT, claimed_by TEXT, is_public INTEGER,
@@ -29,7 +30,7 @@ class MigrationTest(unittest.TestCase):
         before = self.source.read_bytes()
         migrate(self.source, self.dest)
         self.assertEqual(self.source.read_bytes(), before)
-        with sqlite3.connect(self.dest) as con:
+        with closing(sqlite3.connect(self.dest)) as con, con:
             row = con.execute("""SELECT character_id,name,realm,class_name,
                 level,claimed_by,is_public FROM characters""").fetchone()
             self.assertEqual(len(row[0]), 24)
@@ -45,7 +46,7 @@ class MigrationTest(unittest.TestCase):
 
     def test_unknown_column_fails_closed(self):
         self.legacy()
-        with sqlite3.connect(self.source) as con:
+        with closing(sqlite3.connect(self.source)) as con, con:
             con.execute("ALTER TABLE characters ADD COLUMN important_custom_data TEXT")
         with self.assertRaises(ValueError):
             migrate(self.source, self.dest)
@@ -53,11 +54,11 @@ class MigrationTest(unittest.TestCase):
 
     def test_new_schema_preserves_existing_id(self):
         init_test_db(self.source)
-        with sqlite3.connect(self.source) as con:
+        with closing(sqlite3.connect(self.source)) as con, con:
             con.execute("INSERT INTO characters(name,realm,level) VALUES('Character1','TestRealm',10)")
             original = con.execute("SELECT character_id FROM characters").fetchone()[0]
         migrate(self.source, self.dest)
-        with sqlite3.connect(self.dest) as con:
+        with closing(sqlite3.connect(self.dest)) as con, con:
             self.assertEqual(con.execute(
                 "SELECT character_id FROM characters").fetchone()[0], original)
 

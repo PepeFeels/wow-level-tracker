@@ -68,3 +68,26 @@ an explicit deployment plan.
 - Verify full Discord code-generation → addon → Windows client → receiver
   workflow with synthetic identities.
 - Obtain explicit approval before merging, changing services, or deploying.
+
+## Single-guild launch gate (mandatory, not yet implemented)
+
+The first release is restricted to one explicitly configured Discord guild.
+The Discord bot MUST verify membership with Discord for the configured guild
+at code issuance time; never trust a user-supplied guild ID or a Discord ID
+without authenticated bot context. Only the bot's authenticated command handler
+may create claim codes. Reject DM use, other guilds, nonmembers, and failed
+membership checks (fail closed). The configured guild ID is deployment config,
+not a value hardcoded from a test fixture.
+
+A code binds to the verified Discord user ID, expires quickly, and can be used
+only once. The receiver verifies code validity but DOES NOT independently
+verify current Discord membership. Define whether leaving the guild revokes
+existing tokens and implement that policy before launch. A claim code is not
+proof of in-game character ownership; add a moderator approval / dispute path
+before member-wide publication.
+
+Release gate: automated negative tests for outsider, wrong guild, DM,
+Discord API failure, expired/replayed code, and attempted cross-character
+updates. Verify a real Discord bot -> Windows client -> receiver round trip
+in isolated staging. Do not expose the localhost-only isolated receiver as
+a public service, and do not merge or deploy without explicit approval.

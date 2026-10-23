@@ -1,0 +1,128 @@
+"""Copy-only, fail-closed migration of legacy isolated tracker SQLite databases.
+
+Never edits the source. Never replaces an existing destination. Only the
+explicitly supported legacy characters schema is accepted.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import closing
+from pathlib import Path
+import secrets
+import sqlite3
+import sys
+
+from .isolated_receiver import init_test_db
+
+CHARACTER_COLUMNS = {
+    "name", "realm", "class_name", "level", "updated_at",
+    "claimed_by", "is_public", "character_id",
+}
+TABLE_COLUMNS = {
+    "claim_codes": {
+        "code_hash", "discord_user_id", "created_at", "expires_at",
+        "used_at", "claimed_name", "claimed_realm",
+    },
+    "client_tokens": {
+        "token_hash", "character_name", "character_realm",
+        "created_at", "revoked_at",
+    },
+}
+
+
+def columns(con, table):
+    return {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+
+
+def verify(con):
+    if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+        raise ValueError("SQLite integrity_check failed")
+    tables = {r[0] for r in con.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+    )}
+    if "characters" not in tables:
+        raise ValueError("Missing characters table")
+    source_cols = columns(con, "characters")
+    if not {"name", "realm"}.issubset(source_cols):
+        raise ValueError("Missing required name/realm columns")
+    if source_cols - CHARACTER_COLUMNS:
+        raise ValueError(f"Unknown characters columns: {sorted(source_cols - CHARACTER_COLUMNS)}")
+    for table, supported in TABLE_COLUMNS.items():
+        if table in tables and columns(con, table) != supported:
+            raise ValueError(f"Unsupported {table} schema; manual review required")
+    if tables - {"characters", *TABLE_COLUMNS}:
+        raise ValueError(f"Unknown tables: {sorted(tables - {'characters', *TABLE_COLUMNS})}")
+    if con.execute(
+        "SELECT COUNT(*) FROM characters WHERE name IS NULL OR realm IS NULL"
+    ).fetchone()[0]:
+        raise ValueError("Null character identity")
+    if con.execute(
+        "SELECT COUNT(*) FROM (SELECT name,realm,COUNT(*) n FROM characters GROUP BY name,realm HAVING n>1)"
+    ).fetchone()[0]:
+        raise ValueError("Duplicate character identities")
+    return tables, source_cols
+
+
+def migrate(source: Path, destination: Path):
+    if source.resolve() == destination.resolve():
+        raise ValueError("Source and destination must differ")
+    if source.is_symlink() or not source.is_file() or destination.exists() or destination.is_symlink():
+        raise ValueError("Source must be an existing regular file; destination must not exist")
+    with closing(sqlite3.connect(f"file:{source}?mode=ro", uri=True)) as old:
+        tables, source_cols = verify(old)
+        # Create destination exclusively with owner-only permissions.
+        import os
+        fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+        try:
+            init_test_db(destination)
+            with closing(sqlite3.connect(destination)) as new:
+                with new:
+                    rows = old.execute("SELECT * FROM characters").fetchall()
+                    names = [desc[0] for desc in old.execute("SELECT * FROM characters LIMIT 0").description]
+                    for values in rows:
+                        record = dict(zip(names, values))
+                        character_id = record.get("character_id") or secrets.token_hex(12)
+                        new.execute(
+                            """INSERT INTO characters
+                            (character_id,name,realm,class_name,level,updated_at,claimed_by,is_public)
+                            VALUES (?,?,?,?,?,?,?,?)""",
+                            (character_id, record["name"], record["realm"],
+                             record.get("class_name"), record.get("level"),
+                             record.get("updated_at"), record.get("claimed_by"),
+                             record.get("is_public", 1)),
+                        )
+                    for table in TABLE_COLUMNS:
+                        if table in tables:
+                            cols = sorted(TABLE_COLUMNS[table])
+                            quoted = ",".join(cols)
+                            placeholders = ",".join("?" for _ in cols)
+                            for row in old.execute(f"SELECT {quoted} FROM {table}"):
+                                new.execute(
+                                    f"INSERT INTO {table} ({quoted}) VALUES ({placeholders})", row
+                                )
+                if new.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise ValueError("Destination integrity check failed")
+                if new.execute("SELECT COUNT(*) FROM characters").fetchone()[0] != len(rows):
+                    raise ValueError("Character count mismatch")
+            print(f"Verified copy: {len(rows)} characters; source unchanged")
+            print(f"New database: {destination}")
+        except BaseException:
+            destination.unlink(missing_ok=True)
+            raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Create a separate migrated SQLite copy; NEVER in-place")
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("--destination", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        migrate(args.source.expanduser(), args.destination.expanduser())
+    except (ValueError, OSError, sqlite3.Error) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

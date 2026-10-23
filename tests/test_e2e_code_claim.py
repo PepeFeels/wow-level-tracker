@@ -4,6 +4,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
@@ -49,7 +50,7 @@ class CodeOnlyEndToEnd(unittest.TestCase):
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
         self.url = "http://127.0.0.1:" + str(self.http.server_port)
-        self.tokens_path = Path(self.tmp.name) / "individual.json"
+        self.tokens_path = Path(self.tmp.name) / "individual.dpapi"
 
     def lua(self, level):
         return (
@@ -64,13 +65,15 @@ class CodeOnlyEndToEnd(unittest.TestCase):
 
     def test_claim_once_and_update_twice_without_server_secret(self):
         tokens = {}
-        first = client.process(self.lua(25), tokens=tokens, endpoint=self.url,
-                               token_path=self.tokens_path)
+        with patch.object(client, "save_vault") as save_mock:
+            first = client.process(self.lua(25), tokens=tokens, endpoint=self.url,
+                                   token_path=self.tokens_path)
+        save_mock.assert_called_once()
         self.assertEqual(first, {
             "characters": 1, "claimed": 1, "sent": 1,
             "skipped": 0, "failed": 0,
         })
-        second = client.process(self.lua(26), tokens=client.load_tokens(self.tokens_path),
+        second = client.process(self.lua(26), tokens=tokens,
                                 endpoint=self.url, token_path=self.tokens_path)
         self.assertEqual(second, {
             "characters": 1, "claimed": 0, "sent": 1,

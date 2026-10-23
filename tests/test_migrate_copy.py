@@ -136,5 +136,35 @@ class MigrationTest(unittest.TestCase):
         self.assertFalse(list(self.dest.parent.glob(".wow-migrate-*.db")))
 
 
+    def test_source_replaced_during_copy_is_rejected(self):
+        self.legacy()
+        from receiver import migrate_copy
+        original_verify = migrate_copy.verify
+
+        def replace_after_verify(reader):
+            result = original_verify(reader)
+            replacement = self.source.with_suffix(".replacement")
+            replacement.write_bytes(self.source.read_bytes())
+            self.source.unlink()
+            replacement.rename(self.source)
+            return result
+
+        with patch.object(migrate_copy, "verify", side_effect=replace_after_verify):
+            with self.assertRaisesRegex(ValueError, "Source file was replaced"):
+                migrate(self.source, self.dest)
+        self.assertFalse(self.dest.exists())
+
+    def test_source_symlink_is_rejected(self):
+        self.legacy()
+        link = self.source.with_name("source-link.db")
+        try:
+            link.symlink_to(self.source)
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks unavailable in this environment")
+        with self.assertRaises(ValueError):
+            migrate(link, self.dest)
+        self.assertFalse(self.dest.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

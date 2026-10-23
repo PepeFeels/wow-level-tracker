@@ -11,6 +11,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 import secrets
+import stat
 import sqlite3
 import sys
 
@@ -65,16 +66,31 @@ def verify(con):
     return tables, source_cols
 
 
+def source_identity(source: Path):
+    """Reject symlinks and record source file identity without following links."""
+    info = source.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("Source must be a regular file, not a symlink")
+    return (info.st_dev, info.st_ino)
+
+
+def assert_source_unchanged(source: Path, identity):
+    if source_identity(source) != identity:
+        raise ValueError("Source file was replaced during migration")
+
+
 def migrate(source: Path, destination: Path):
     if source.resolve() == destination.resolve():
         raise ValueError("Source and destination must differ")
     if source.is_symlink() or not source.is_file() or destination.exists() or destination.is_symlink():
         raise ValueError("Source must be an existing regular file; destination must not exist")
+    identity = source_identity(source)
     with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as old:
         # Pin one consistent read snapshot across all tables. A concurrent
         # writer may commit, but its later changes cannot enter this copy.
         old.execute("BEGIN")
         tables, source_cols = verify(old)
+        assert_source_unchanged(source, identity)
         # Work in the destination directory so publication is same-filesystem.
         # A crash before publication leaves only a recognizable hidden temp file.
         fd, temp_name = tempfile.mkstemp(
@@ -116,6 +132,8 @@ def migrate(source: Path, destination: Path):
                     raise ValueError("Destination integrity check failed")
                 if new.execute("SELECT COUNT(*) FROM characters").fetchone()[0] != len(rows):
                     raise ValueError("Character count mismatch")
+            # Reject a changed source pathname before publication.
+            assert_source_unchanged(source, identity)
             # Persist the completed SQLite file before making it visible.
             with open(temporary, "r+b") as finished:
                 os.fsync(finished.fileno())

@@ -165,9 +165,7 @@ def create_handler(db_path: Path):
                     "SELECT claimed_by FROM characters WHERE name=? AND realm=?",
                     (name, realm)
                 ).fetchone()
-                if character is None:
-                    return self.reply(404, {"status": "unknown_character"})
-                if character["claimed_by"] is not None:
+                if character is not None and character["claimed_by"] is not None:
                     return self.reply(403, {"status": "already_claimed"})
                 used = con.execute(
                     """UPDATE claim_codes SET used_at=CURRENT_TIMESTAMP,
@@ -177,10 +175,16 @@ def create_handler(db_path: Path):
                 )
                 if used.rowcount != 1:
                     return self.reply(403, {"status": "invalid_claim"})
-                con.execute(
-                    "UPDATE characters SET claimed_by=? WHERE name=? AND realm=?",
-                    (code_row["discord_user_id"], name, realm)
-                )
+                if character is None:
+                    con.execute(
+                        "INSERT INTO characters(name,realm,claimed_by) VALUES (?,?,?)",
+                        (name, realm, code_row["discord_user_id"])
+                    )
+                else:
+                    con.execute(
+                        "UPDATE characters SET claimed_by=? WHERE name=? AND realm=? AND claimed_by IS NULL",
+                        (code_row["discord_user_id"], name, realm)
+                    )
                 con.execute(
                     """UPDATE client_tokens SET revoked_at=CURRENT_TIMESTAMP
                        WHERE character_name=? AND character_realm=?

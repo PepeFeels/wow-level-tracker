@@ -171,5 +171,29 @@ class MigrationTest(unittest.TestCase):
         self.assertFalse(self.dest.exists())
 
 
+    def test_sqlite_sidecar_blocks_publication_and_is_cleaned(self):
+        self.legacy()
+        from receiver import migrate_copy
+        original_identity = migrate_copy.assert_source_unchanged
+        created = []
+
+        def inject_sidecar(path, identity):
+            original_identity(path, identity)
+            if not created:
+                temporary_files = list(self.dest.parent.glob(".wow-migrate-*.db"))
+                self.assertEqual(len(temporary_files), 1)
+                sidecar = Path(str(temporary_files[0]) + "-wal")
+                sidecar.write_bytes(b"synthetic uncheckpointed data")
+                created.append(sidecar)
+
+        with patch.object(
+            migrate_copy, "assert_source_unchanged", side_effect=inject_sidecar
+        ):
+            with self.assertRaisesRegex(ValueError, "sidecars remain"):
+                migrate(self.source, self.dest)
+        self.assertFalse(self.dest.exists())
+        self.assertFalse(list(self.dest.parent.glob(".wow-migrate-*")))
+
+
 if __name__ == "__main__":
     unittest.main()

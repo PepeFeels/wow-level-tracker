@@ -32,7 +32,7 @@ class ClientTests(unittest.TestCase):
             {"code": "SYNTHETIC_CODE_ONLY", "name": "Druid", "realm": "Test-Realm"}
         ])
 
-    def test_claim_uses_shared_token_updates_use_per_character_tokens(self):
+    def test_claim_requires_no_shared_token_and_updates_use_per_character_tokens(self):
         requests = []
 
         def sender(endpoint, route, token, payload):
@@ -45,7 +45,7 @@ class ClientTests(unittest.TestCase):
             token_file = Path(folder) / "client_tokens.json"
             tokens = {"Hunter|Test-Realm": "SYNTHETIC_HUNTER_TOKEN"}
             stats = client.process(
-                SYNTHETIC_LUA, shared="SYNTHETIC_SHARED_TOKEN",
+                SYNTHETIC_LUA,
                 tokens=tokens, endpoint="http://127.0.0.1:8768",
                 token_path=token_file, sender=sender,
             )
@@ -53,7 +53,7 @@ class ClientTests(unittest.TestCase):
                 "characters": 2, "claimed": 1, "sent": 2, "skipped": 0, "failed": 0
             })
             self.assertEqual(len(requests), 3)
-            self.assertEqual(requests[0][0:2], ("/claim", "SYNTHETIC_SHARED_TOKEN"))
+            self.assertEqual(requests[0][0:2], ("/claim", None))
             self.assertNotIn("code", requests[1][2])
             self.assertNotIn("code", requests[2][2])
             self.assertEqual(
@@ -63,6 +63,18 @@ class ClientTests(unittest.TestCase):
             )
             self.assertEqual(client.load_tokens(token_file)["Druid|Test-Realm"],
                              "SYNTHETIC_DRUID_TOKEN")
+
+    def test_claim_has_no_authorization_header(self):
+        with patch.object(client.urllib.request, "urlopen") as urlopen:
+            response = urlopen.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"status":"claimed"}'
+            client.post_json("http://127.0.0.1:8768", "/claim", None, {
+                "name": "Character1", "code": "SYNTHETIC_CLAIM"
+            })
+            sent = urlopen.call_args.args[0]
+            self.assertIsNone(sent.get_header("Authorization"))
+            self.assertEqual(sent.get_method(), "POST")
 
     def test_missing_individual_token_skips_character(self):
         calls = []
@@ -76,7 +88,7 @@ class ClientTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as folder:
             stats = client.process(
-                synthetic_no_claim, shared="SYNTHETIC_SHARED_TOKEN",
+                synthetic_no_claim,
                 tokens={}, endpoint="http://127.0.0.1:8768",
                 token_path=Path(folder) / "tokens.json", sender=sender,
             )
@@ -100,7 +112,7 @@ class ClientTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 client.process(
                     '["name"] = "Incomplete"',
-                    shared="SHARED", tokens={},
+                    tokens={},
                     endpoint="http://127.0.0.1:8768",
                     token_path=Path(folder) / "tokens.json",
                     sender=lambda *_: self.fail("Unexpected request"),

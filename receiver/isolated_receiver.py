@@ -10,6 +10,9 @@ import hmac
 from contextlib import contextmanager
 import json
 import os
+import threading
+import time
+from collections import deque
 import secrets
 import sqlite3
 from datetime import datetime, timezone
@@ -70,12 +73,31 @@ def init_test_db(path: Path) -> None:
         """)
 
 
-def create_handler(db_path: Path, shared_token: str):
+def create_handler(db_path: Path):
     """Create a standard-library HTTP handler bound only to a chosen test DB."""
-    if not shared_token:
-        raise ValueError("Explicit non-empty shared token required.")
     if not db_path.is_file():
         raise FileNotFoundError("Explicit test DB must already exist.")
+
+    # In-process defense in depth for the localhost test receiver only.
+    # Public ingress needs durable, identity-aware and proxy-level rate limiting.
+    attempts = {}
+    attempt_lock = threading.Lock()
+
+    def limited(ip: str) -> bool:
+        now = time.monotonic()
+        with attempt_lock:
+            # Avoid unbounded memory for this disposable test process.
+            if len(attempts) > 1024:
+                for old_ip in list(attempts):
+                    if not attempts[old_ip] or now - attempts[old_ip][-1] > 60:
+                        del attempts[old_ip]
+            window = attempts.setdefault(ip, deque())
+            while window and now - window[0] >= 60:
+                window.popleft()
+            if len(window) >= 30:
+                return True
+            window.append(now)
+            return False
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
@@ -103,17 +125,17 @@ def create_handler(db_path: Path, shared_token: str):
             except (ValueError, UnicodeDecodeError):
                 return self.reply(400, {"status": "invalid_request"})
 
+            if self.path == "/claim":
+                if limited(self.client_address[0]):
+                    return self.reply(429, {"status": "rate_limited"})
+                return self.handle_claim(payload)
+
             auth = self.headers.get("Authorization", "")
             if not auth.startswith("Bearer "):
                 return self.reply(401, {"status": "unauthorized"})
             bearer = auth[7:]
             if not bearer:
                 return self.reply(401, {"status": "unauthorized"})
-
-            if self.path == "/claim":
-                if not hmac.compare_digest(bearer, shared_token):
-                    return self.reply(401, {"status": "unauthorized"})
-                return self.handle_claim(payload)
             return self.handle_character(bearer, payload)
 
         def handle_claim(self, data: dict):
@@ -210,16 +232,15 @@ def create_handler(db_path: Path, shared_token: str):
 def main():
     """Manual local-only test runner, never a production service."""
     db = os.environ.get("WOW_TEST_RECEIVER_DB", "")
-    shared = os.environ.get("WOW_TEST_RECEIVER_SHARED_TOKEN", "")
-    if not db or not shared:
-        raise SystemExit("Set explicit WOW_TEST_RECEIVER_DB and WOW_TEST_RECEIVER_SHARED_TOKEN.")
+    if not db:
+        raise SystemExit("Set explicit WOW_TEST_RECEIVER_DB.")
     path = Path(db).resolve()
     if not path.is_file():
         raise SystemExit("Test DB does not exist; create synthetic DB explicitly.")
     port = int(os.environ.get("WOW_TEST_RECEIVER_PORT", "8768"))
     if not 1024 <= port <= 65535:
         raise SystemExit("Invalid test port.")
-    server = ThreadingHTTPServer(("127.0.0.1", port), create_handler(path, shared))
+    server = ThreadingHTTPServer(("127.0.0.1", port), create_handler(path))
     print(f"Isolated test receiver listening on 127.0.0.1:{port}")
     server.serve_forever()
 

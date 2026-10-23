@@ -48,7 +48,7 @@ class ReceiverTest(unittest.TestCase):
             )
         self.server = ThreadingHTTPServer(
             ("127.0.0.1", 0),
-            create_handler(self.db, "SYNTHETIC_SHARED_TOKEN")
+            create_handler(self.db)
         )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -56,14 +56,14 @@ class ReceiverTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
 
     def post(self, route, token, data):
+        headers = {"Content-Type": "application/json"}
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.server.server_port}{route}",
             method="POST",
             data=json.dumps(data).encode("utf-8"),
-            headers={
-                "Authorization": "Bearer " + token,
-                "Content-Type": "application/json",
-            },
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(req, timeout=3) as response:
@@ -75,8 +75,8 @@ class ReceiverTest(unittest.TestCase):
         druid = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 12}
         hunter = {"name": "Hunter", "realm": "Test-Realm", "class": "HUNTER", "level": 14}
         self.assertEqual(self.post("/character", "SYNTHETIC_SHARED_TOKEN", druid)[0], 401)
-        self.assertEqual(self.post("/claim", "WRONG_SHARED", {**druid, "code": "SYNTHETIC_CLAIM"})[0], 401)
-        status, result = self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {**druid, "code": "SYNTHETIC_CLAIM"})
+        self.assertEqual(self.post("/claim", None, {**druid, "code": "INVALID_CODE"})[0], 403)
+        status, result = self.post("/claim", None, {**druid, "code": "SYNTHETIC_CLAIM"})
         self.assertEqual(status, 200)
         self.assertEqual(result["status"], "claimed")
         token = result["client_token"]
@@ -89,7 +89,7 @@ class ReceiverTest(unittest.TestCase):
                 "SELECT token_hash FROM client_tokens WHERE character_name='Druid' AND revoked_at IS NULL ORDER BY token_hash"
             ).fetchall()
         repeat_status, repeat_body = self.post(
-            "/claim", "SYNTHETIC_SHARED_TOKEN", {**druid, "code": "SYNTHETIC_CLAIM"}
+            "/claim", None, {**druid, "code": "SYNTHETIC_CLAIM"}
         )
         self.assertEqual(repeat_status, 409)
         self.assertEqual(repeat_body["status"], "claim_already_used")
@@ -112,6 +112,24 @@ class ReceiverTest(unittest.TestCase):
         self.assertEqual(stored_hash, hashlib.sha256(token.encode()).hexdigest())
         self.assertNotEqual(stored_hash, token)
 
+    def test_claim_without_bearer_token_creates_scoped_token(self):
+        with open_test_db(self.db) as con:
+            before = con.execute("SELECT COUNT(*) FROM client_tokens").fetchone()[0]
+        status, data = self.post("/claim", None, {
+            "name": "Druid", "realm": "Test-Realm",
+            "class": "DRUID", "level": 10, "code": "SYNTHETIC_CLAIM"
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(data.get("client_token"))
+        with open_test_db(self.db) as con:
+            after = con.execute("SELECT COUNT(*) FROM client_tokens").fetchone()[0]
+        self.assertEqual(after, before + 1)
+
+    def test_rate_limit_returns_429(self):
+        data = {"name": "Hunter", "realm": "Test-Realm", "code": "WRONG"}
+        codes = [self.post("/claim", None, data)[0] for _ in range(32)]
+        self.assertIn(429, codes)
+
     def test_revoked_token_is_rejected(self):
         token = "SYNTHETIC_REVOKED_TOKEN"
         with open_test_db(self.db) as con:
@@ -133,7 +151,7 @@ class ReceiverTest(unittest.TestCase):
                 (digest(old), "Druid", "Test-Realm", "2026-01-01 00:00:00")
             )
         data = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 19, "code": "SYNTHETIC_CLAIM"}
-        status, result = self.post("/claim", "SYNTHETIC_SHARED_TOKEN", data)
+        status, result = self.post("/claim", None, data)
         self.assertEqual(status, 200)
         payload = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 19}
         self.assertEqual(self.post("/character", old, payload)[0], 401)
@@ -142,7 +160,7 @@ class ReceiverTest(unittest.TestCase):
     def test_invalid_or_unclaimed_character(self):
         payload = {"name": "Hunter", "realm": "Test-Realm", "class": "HUNTER", "level": 12}
         self.assertEqual(self.post("/character", "UNKNOWN_TOKEN", payload)[0], 401)
-        self.assertEqual(self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {
+        self.assertEqual(self.post("/claim", None, {
             **payload, "code": "BAD_CODE"
         })[0], 403)
 
@@ -159,7 +177,7 @@ class ReceiverTest(unittest.TestCase):
                  (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
                  (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()),
             )
-        status, body = self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {
+        status, body = self.post("/claim", None, {
             "name": "Hunter", "realm": "Test-Realm",
             "class": "HUNTER", "level": 10, "code": code,
         })
@@ -183,7 +201,7 @@ class ReceiverTest(unittest.TestCase):
                  datetime.now(timezone.utc).isoformat(),
                  (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()),
             )
-        status, response = self.post("/claim", "SYNTHETIC_SHARED_TOKEN", {
+        status, response = self.post("/claim", None, {
             "name": "Hunter", "realm": "Test-Realm",
             "class": "HUNTER", "level": 10, "code": code,
         })

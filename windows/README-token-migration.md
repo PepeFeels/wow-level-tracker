@@ -4,8 +4,8 @@ This directory contains an **uninstalled test candidate**, not a replacement for
 
 ## Behavior
 - Calls the tested install selector in `install_selection.py` to choose the beta or Forever SavedVariables path using Europe/Stockholm dates.
-- Reads local SavedVariables and the existing shared token from `server.env`.
-- Sends the shared token **only** to `/claim`, if a synthetic/real valid claim entry exists without a stored individual token.
+- Reads only local SavedVariables and per-character tokens. Does **not** read or require a server-wide API token.
+- Sends an unexpired single-use Discord claim code to `/claim` **without a bearer token**, if a matching character entry exists without a stored individual token.
 - Saves successful per-character client tokens into local `client_tokens.json`.
 - Sends each character's individual token to `/character`; skips characters with no token.
 - Never logs claim codes or token values.
@@ -14,7 +14,7 @@ This directory contains an **uninstalled test candidate**, not a replacement for
 ## Testing, not deployment
 Unit tests use only fake Lua data and a mocked HTTP sender. CI does not have access to any secrets or your game installation.
 
-This candidate **must not** be run against the production receiver until the staged receiver migration has been tested and the user explicitly approves changing Ubuntu production. The current receiver still authenticates `/character` using the shared token, so switching clients prematurely breaks updates.
+This candidate **must not** be run against the production receiver. The live receiver still expects the old shared-token protocol on `/claim` and `/character`. The new code-only protocol exists only in GitHub's isolated receiver; the actual Ubuntu production-derived candidate requires separately reviewed changes and an approved coordinated cutover.
 
 Server/Discord production code, database, systemd services, countdown and user Windows installation remain unchanged. Never commit `server.env`, `client_tokens.json`, real SavedVariables, tokens, claim codes, or production databases.
 

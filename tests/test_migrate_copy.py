@@ -3,6 +3,7 @@ import sqlite3
 from contextlib import closing
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from receiver.migrate_copy import migrate
@@ -61,6 +62,37 @@ class MigrationTest(unittest.TestCase):
         with closing(sqlite3.connect(self.dest)) as con, con:
             self.assertEqual(con.execute(
                 "SELECT character_id FROM characters").fetchone()[0], original)
+
+
+    def test_concurrent_wal_commit_keeps_one_snapshot(self):
+        self.legacy()
+        with closing(sqlite3.connect(self.source)) as setup, setup:
+            setup.execute("PRAGMA journal_mode=WAL")
+        from receiver import migrate_copy
+        original_verify = migrate_copy.verify
+        wrote = []
+
+        def verify_then_write(reader):
+            result = original_verify(reader)
+            # The migration read transaction is already pinned by verify().
+            # WAL permits a second connection to commit concurrently.
+            with closing(sqlite3.connect(self.source, timeout=2)) as writer, writer:
+                writer.execute(
+                    "UPDATE characters SET level=60 WHERE name='Character1'"
+                )
+            wrote.append(True)
+            return result
+
+        with patch.object(migrate_copy, "verify", side_effect=verify_then_write):
+            migrate(self.source, self.dest)
+
+        self.assertTrue(wrote)
+        with closing(sqlite3.connect(self.source)) as con:
+            self.assertEqual(con.execute(
+                "SELECT level FROM characters").fetchone()[0], 60)
+        with closing(sqlite3.connect(self.dest)) as con:
+            self.assertEqual(con.execute(
+                "SELECT level FROM characters").fetchone()[0], 25)
 
 
 if __name__ == "__main__":

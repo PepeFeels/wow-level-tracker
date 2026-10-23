@@ -132,14 +132,14 @@ def migrate(source: Path, destination: Path):
                     raise ValueError("Destination integrity check failed")
                 if new.execute("SELECT COUNT(*) FROM characters").fetchone()[0] != len(rows):
                     raise ValueError("Character count mismatch")
+            # Reject a changed source pathname before publication.
+            assert_source_unchanged(source, identity)
             # Never publish a database whose SQLite sidecars remain active.
             # They can contain uncheckpointed transactions.
             sidecars = [Path(str(temporary) + suffix)
                         for suffix in ("-journal", "-wal", "-shm")]
             if any(sidecar.exists() for sidecar in sidecars):
                 raise ValueError("SQLite temporary sidecars remain; refusing publication")
-            # Reject a changed source pathname before publication.
-            assert_source_unchanged(source, identity)
             # Persist the completed SQLite file before making it visible.
             with open(temporary, "r+b") as finished:
                 os.fsync(finished.fileno())

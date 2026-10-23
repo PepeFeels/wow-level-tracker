@@ -10,7 +10,7 @@
 - Existing production records are disposable test data, but reset must happen during a separately approved coordinated cutover after a fresh SQLite online backup.
 
 ## Release blockers (in priority order)
-1. **Security: do not put server-wide API_TOKEN in distributed Windows clients.** Current candidate reads server.env with the common server credential for /claim. Players can extract it. Design a scoped claim flow using high-entropy single-use codes, hashed server-side storage, atomic redemption, TTL and rate limiting. Require Discord owner verification for reclaims. Individual character tokens should be the only ongoing client credential.
+1. **Security: do not put server-wide API_TOKEN in distributed Windows clients.** GitHub's development client and isolated test receiver now support code-only /claim and per-character /character. This is NOT deployed on Ubuntu. Before any internet/public release, bind claims to a specific expected character as part of Discord's flow, add durable/proxy-layer rate limiting, ensure claim ownership and reclaims are Discord-verified, and secure Windows token storage. Local in-memory throttling is a synthetic defense only; it is not sufficient behind a reverse proxy.
 2. **Reclaim/reinstall:** support users who lose client_tokens.json without insecure name-only takeover. Test token rotation and revocation.
 3. **Production receiver:** version and review the actual production-derived Ubuntu candidate and its database/Discord panel contract. The repository's isolated test receiver is disposable only.
 4. **Windows:** standalone executable, then friendly per-user installer/uninstaller, automatic scheduled updates, proper WoW SavedVariables detection, support multiple accounts, beta/Forever transition, minimal logs with secret redaction, and restricted local token storage.
@@ -23,7 +23,8 @@
 - [x] Synthetic Windows and receiver API integration verified.
 - [x] Regression fix for ISO 8601 claim expiry in GitHub isolated receiver (PR #7).
 - [x] Prepare gated manual Windows EXE preview build (no automatic publish or deploy).
-- [ ] Redesign shared claim authorization before giving software to other players.
+- [x] Implement and test code-only `/claim` in GitHub's isolated Windows client/receiver; no player-side shared API token.
+- [ ] Ensure Discord bot creates character-bound claims and add production-derived receiver compatibility tests, durable rate limiting and robust claim owner verification.
 - [ ] Implement Discord-verified reconnection and token rotation.
 - [ ] Review and version production-derived receiver.
 - [ ] Add Windows installer and background scheduler.

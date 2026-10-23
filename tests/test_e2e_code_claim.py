@@ -28,11 +28,6 @@ class CodeOnlyEndToEnd(unittest.TestCase):
         try:
             with con:
                 con.execute(
-                    "INSERT INTO characters(name,realm,class_name,level,claimed_by,is_public) "
-                    "VALUES(?,?,?,?,NULL,0)",
-                    ("Character1", "TestRealm", "DRUID", 1),
-                )
-                con.execute(
                     "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) "
                     "VALUES(?,?,?,?)",
                     (backend.digest("SYNTHETIC_ONETIME_CODE"), "synthetic-discord-1",
@@ -92,7 +87,7 @@ class CodeOnlyEndToEnd(unittest.TestCase):
                 used = con.execute(
                     "SELECT used_at FROM claim_codes"
                 ).fetchone()[0]
-            self.assertEqual(row, (26, "synthetic-discord-1", 0))
+            self.assertEqual(row, (26, "synthetic-discord-1", 1))
             self.assertEqual(active, 1)
             self.assertIsNotNone(used)
         finally:

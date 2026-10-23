@@ -153,8 +153,9 @@ def process(
                 metrics["failed"] += 1
                 continue
             # Save first, then proceed with level update.
+            updated_tokens = {**tokens, key: new_token}
+            save_tokens(token_path, updated_tokens)
             tokens[key] = new_token
-            save_tokens(token_path, tokens)
             metrics["claimed"] += 1
         except (OSError, urllib.error.URLError, ValueError):
             metrics["failed"] += 1

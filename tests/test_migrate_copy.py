@@ -139,19 +139,24 @@ class MigrationTest(unittest.TestCase):
     def test_source_replaced_during_copy_is_rejected(self):
         self.legacy()
         from receiver import migrate_copy
-        original_verify = migrate_copy.verify
+        original_identity = migrate_copy.source_identity
+        calls = []
 
-        def replace_after_verify(reader):
-            result = original_verify(reader)
-            replacement = self.source.with_suffix(".replacement")
-            replacement.write_bytes(self.source.read_bytes())
-            self.source.unlink()
-            replacement.rename(self.source)
-            return result
+        def simulate_source_replacement(path):
+            identity = original_identity(path)
+            calls.append(identity)
+            if len(calls) >= 2:
+                # Simulate a different file identity without unlinking an open
+                # SQLite database (Windows disallows that operation).
+                return (identity[0], identity[1] + 1)
+            return identity
 
-        with patch.object(migrate_copy, "verify", side_effect=replace_after_verify):
+        with patch.object(
+            migrate_copy, "source_identity", side_effect=simulate_source_replacement
+        ):
             with self.assertRaisesRegex(ValueError, "Source file was replaced"):
                 migrate(self.source, self.dest)
+        self.assertGreaterEqual(len(calls), 2)
         self.assertFalse(self.dest.exists())
 
     def test_source_symlink_is_rejected(self):

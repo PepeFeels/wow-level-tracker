@@ -1,5 +1,6 @@
 """Admin CLI tests against newly created disposable databases only."""
 import contextlib
+from contextlib import closing
 import io
 import sqlite3
 import sys
@@ -20,7 +21,7 @@ class CharacterAdminTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.db = Path(self.temp.name) / "new-test.db"
         init_test_db(self.db)
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con, con:
             con.execute("INSERT INTO characters(name,realm,level,claimed_by) VALUES(?,?,?,?)",
                         ("Character1", "RealmA", 24, "user1"))
             con.execute("INSERT INTO characters(name,realm,level,claimed_by) VALUES(?,?,?,?)",

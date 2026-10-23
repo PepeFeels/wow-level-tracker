@@ -28,9 +28,9 @@ class CodeOnlyEndToEnd(unittest.TestCase):
         try:
             with con:
                 con.execute(
-                    "INSERT INTO characters(name,realm,class_name,level,claimed_by,is_public,ownership_approved_by) "
-                    "VALUES(?,?,?,?,NULL,0,?)",
-                    ("Character1", "TestRealm", "DRUID", 1, "synthetic-discord-1"),
+                    "INSERT INTO characters(name,realm,class_name,level,claimed_by,is_public) "
+                    "VALUES(?,?,?,?,NULL,0)",
+                    ("Character1", "TestRealm", "DRUID", 1),
                 )
                 con.execute(
                     "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) "

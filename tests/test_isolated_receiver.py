@@ -230,6 +230,47 @@ class ReceiverTest(unittest.TestCase):
                 "SELECT used_at FROM claim_codes WHERE code_hash=?",
                 (digest("SECOND_CODE"),)).fetchone()[0])
 
+    def test_new_character_created_only_after_valid_claim(self):
+        data = {"name": "CharacterNew", "realm": "FreshRealm", "code": "BAD_CODE"}
+        self.assertEqual(self.post("/claim", None, data)[0], 403)
+        with open_test_db(self.db) as con:
+            self.assertEqual(con.execute(
+                "SELECT COUNT(*) FROM characters WHERE name=? AND realm=?",
+                ("CharacterNew", "FreshRealm")).fetchone()[0], 0)
+        data["code"] = "SYNTHETIC_CLAIM"
+        status, body = self.post("/claim", None, data)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "claimed")
+        with open_test_db(self.db) as con:
+            row = con.execute(
+                "SELECT character_id,claimed_by,level FROM characters WHERE name=? AND realm=?",
+                ("CharacterNew", "FreshRealm")).fetchone()
+            self.assertEqual(len(row[0]), 24)
+            self.assertEqual(row[1:], ("synthetic-discord-id", None))
+        self.assertEqual(self.post("/character", body["client_token"], {
+            "name": "CharacterNew", "realm": "FreshRealm",
+            "class": "DRUID", "level": 12
+        })[0], 200)
+
+    def test_failed_claim_does_not_create_character_or_consume_code(self):
+        code = "EXPIRED_NEW_CHARACTER"
+        with open_test_db(self.db) as con:
+            con.execute(
+                "INSERT INTO claim_codes(code_hash,discord_user_id,created_at,expires_at) VALUES (?,?,?,?)",
+                (digest(code), "test-user",
+                 datetime.now(timezone.utc).isoformat(),
+                 (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()))
+        status, body = self.post("/claim", None, {
+            "name": "NeverCreated", "realm": "FreshRealm", "code": code})
+        self.assertEqual((status, body["status"]), (403, "claim_expired"))
+        with open_test_db(self.db) as con:
+            self.assertEqual(con.execute(
+                "SELECT COUNT(*) FROM characters WHERE name='NeverCreated'"
+            ).fetchone()[0], 0)
+            self.assertIsNone(con.execute(
+                "SELECT used_at FROM claim_codes WHERE code_hash=?", (digest(code),)
+            ).fetchone()[0])
+
     def test_invalid_level_rejected(self):
         payload = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 999}
         self.assertEqual(self.post("/character", "ANY_TOKEN", payload)[0], 400)

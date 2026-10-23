@@ -95,5 +95,22 @@ class MigrationTest(unittest.TestCase):
                 "SELECT level FROM characters").fetchone()[0], 25)
 
 
+    def test_failure_during_copy_removes_destination(self):
+        self.legacy()
+        original_bytes = self.source.read_bytes()
+        from receiver import migrate_copy
+        original_token = migrate_copy.secrets.token_hex
+
+        def fail_after_destination_created(n):
+            raise RuntimeError("synthetic interrupted copy")
+
+        with patch.object(migrate_copy.secrets, "token_hex", side_effect=fail_after_destination_created):
+            with self.assertRaisesRegex(RuntimeError, "synthetic interrupted copy"):
+                migrate(self.source, self.dest)
+
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(self.source.read_bytes(), original_bytes)
+
+
 if __name__ == "__main__":
     unittest.main()

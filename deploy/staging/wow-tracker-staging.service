@@ -1,0 +1,26 @@
+# STAGING TEMPLATE ONLY. Do not enable until tested and reviewed.
+[Unit]
+Description=WoW Level Tracker isolated staging receiver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wowtracker-staging
+Group=wowtracker-staging
+WorkingDirectory=/opt/wowtracker-staging
+EnvironmentFile=/etc/wowtracker-staging/receiver.env
+ExecStart=/opt/wowtracker-staging/venv/bin/python -m receiver.isolated_receiver
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/wowtracker-staging
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

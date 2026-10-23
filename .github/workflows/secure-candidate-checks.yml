@@ -1,0 +1,26 @@
+name: Secure tracker candidate checks
+on:
+  pull_request:
+    paths:
+      - 'windows/credential_vault.py'
+      - 'tests/test_credential_vault.py'
+      - '.github/workflows/secure-candidate-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  credential-vault:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run isolated vault tests
+        run: python -m unittest discover -s tests -p test_credential_vault.py -v

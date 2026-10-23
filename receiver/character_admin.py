@@ -5,6 +5,7 @@ Never point this tool at production. All mutations require exact ID and backup.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import re
 import sqlite3
 import sys
@@ -44,7 +45,7 @@ def run(argv=None):
     path = args.db.expanduser().resolve(strict=True)
     if args.action != "list" and not ID_RE.fullmatch(args.id):
         parser.error("ID must be exactly 24 lowercase hexadecimal characters")
-    with connect(path) as con:
+    with closing(connect(path)) as con:
         columns = {row["name"] for row in con.execute("PRAGMA table_info(characters)")}
         if "character_id" not in columns:
             raise ValueError("Unsupported DB schema; do not migrate an existing database here")

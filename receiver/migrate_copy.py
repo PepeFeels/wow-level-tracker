@@ -132,6 +132,12 @@ def migrate(source: Path, destination: Path):
                     raise ValueError("Destination integrity check failed")
                 if new.execute("SELECT COUNT(*) FROM characters").fetchone()[0] != len(rows):
                     raise ValueError("Character count mismatch")
+            # Never publish a database whose SQLite sidecars remain active.
+            # They can contain uncheckpointed transactions.
+            sidecars = [Path(str(temporary) + suffix)
+                        for suffix in ("-journal", "-wal", "-shm")]
+            if any(sidecar.exists() for sidecar in sidecars):
+                raise ValueError("SQLite temporary sidecars remain; refusing publication")
             # Reject a changed source pathname before publication.
             assert_source_unchanged(source, identity)
             # Persist the completed SQLite file before making it visible.
@@ -154,6 +160,9 @@ def migrate(source: Path, destination: Path):
             if fd >= 0:
                 os.close(fd)
             temporary.unlink(missing_ok=True)
+            # These names are unique to our mkstemp-created database.
+            for suffix in ("-journal", "-wal", "-shm"):
+                Path(str(temporary) + suffix).unlink(missing_ok=True)
 
 
 def main():

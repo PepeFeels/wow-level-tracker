@@ -13,13 +13,14 @@ import urllib.request
 from pathlib import Path
 
 from install_selection import resolve_from_environment
+from credential_vault import load_vault, save_vault
 
 MAX_TEXT = 80
 CONFIG_DIR = Path(os.environ.get(
     "WOW_LEVEL_TRACKER_CONFIG_DIR",
     str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "WoWLevelTracker"),
 ))
-TOKEN_PATH = Path(os.environ.get("WOW_LEVEL_TRACKER_TOKEN_PATH", str(CONFIG_DIR / "client_tokens.json")))
+TOKEN_PATH = Path(os.environ.get("WOW_LEVEL_TRACKER_TOKEN_PATH", str(CONFIG_DIR / "client_tokens.dpapi")))
 
 
 def api_base() -> str:
@@ -88,29 +89,22 @@ def token_key(name: str, realm: str) -> str:
 
 
 def load_tokens(path: Path) -> dict[str, str]:
-    if not path.exists():
-        return {}
+    """Load only encrypted per-character credentials; never silently migrate plaintext."""
+    legacy = path.with_name("client_tokens.json")
+    if legacy.exists():
+        raise SystemExit("Legacy plaintext token file detected. Stop and migrate securely before use.")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise SystemExit("Cannot read individual tokens. No requests sent.") from exc
-    if not isinstance(data, dict) or any(
-        not isinstance(k, str) or not isinstance(v, str)
-        for k, v in data.items()
-    ):
-        raise SystemExit("Individual token file format invalid. No requests sent.")
-    return data
+        return load_vault(path)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise SystemExit("Cannot load encrypted tokens. No requests sent.") from exc
 
 
 def save_tokens(path: Path, tokens: dict[str, str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(tokens, ensure_ascii=False, indent=2), encoding="utf-8")
+    """Persist encrypted tokens using Windows user-scoped DPAPI."""
     try:
-        os.chmod(temporary, 0o600)
-    except OSError:
-        pass
-    temporary.replace(path)
+        save_vault(path, tokens)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise SystemExit("Cannot securely save tokens. Stop; do not continue.") from exc
 
 
 def post_json(base: str, route: str, token: str | None, payload: dict) -> tuple[int, dict]:
@@ -189,7 +183,7 @@ def main() -> None:
     data = selected.read_text(encoding="utf-8-sig")
     tokens = load_tokens(TOKEN_PATH)
     results = process(data, tokens=tokens, endpoint=endpoint, token_path=TOKEN_PATH)
-    print("Selected SavedVariables file:", selected)
+    print("SavedVariables file selected.")
     print("Result counts (no tokens or claim codes):", results)
     if results["failed"]:
         raise SystemExit(1)

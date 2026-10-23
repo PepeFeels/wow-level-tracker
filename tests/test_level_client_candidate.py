@@ -42,13 +42,15 @@ class ClientTests(unittest.TestCase):
             return 200, {"status": "saved"}
 
         with tempfile.TemporaryDirectory() as folder:
-            token_file = Path(folder) / "client_tokens.json"
+            token_file = Path(folder) / "client_tokens.dpapi"
             tokens = {"Hunter|Test-Realm": "SYNTHETIC_HUNTER_TOKEN"}
-            stats = client.process(
-                SYNTHETIC_LUA,
+            with patch.object(client, "save_vault") as save_mock:
+                stats = client.process(
+                    SYNTHETIC_LUA,
                 tokens=tokens, endpoint="http://127.0.0.1:8768",
                 token_path=token_file, sender=sender,
             )
+            save_mock.assert_called_once()
             self.assertEqual(stats, {
                 "characters": 2, "claimed": 1, "sent": 2, "skipped": 0, "failed": 0
             })
@@ -61,7 +63,7 @@ class ClientTests(unittest.TestCase):
                 {("/character", "SYNTHETIC_DRUID_TOKEN"),
                  ("/character", "SYNTHETIC_HUNTER_TOKEN")},
             )
-            self.assertEqual(client.load_tokens(token_file)["Druid|Test-Realm"],
+            self.assertEqual(save_mock.call_args.args[1]["Druid|Test-Realm"],
                              "SYNTHETIC_DRUID_TOKEN")
 
     def test_claim_has_no_authorization_header(self):
@@ -102,7 +104,7 @@ class ClientTests(unittest.TestCase):
 
     def test_token_file_errors_fail_closed(self):
         with tempfile.TemporaryDirectory() as folder:
-            invalid = Path(folder) / "tokens.json"
+            invalid = Path(folder) / "tokens.dpapi"
             invalid.write_text("not json", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 client.load_tokens(invalid)

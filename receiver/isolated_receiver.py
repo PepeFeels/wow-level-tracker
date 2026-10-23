@@ -6,7 +6,6 @@ Never migrate a live database with this module.
 from __future__ import annotations
 
 import hashlib
-import hmac
 from contextlib import contextmanager
 import json
 import os
@@ -218,8 +217,8 @@ def create_handler(db_path: Path):
                 ).fetchone()
                 if bound is None:
                     return self.reply(401, {"status": "unauthorized"})
-                if not (hmac.compare_digest(bound["character_name"], name) and
-                        hmac.compare_digest(bound["character_realm"], realm)):
+                if (bound["character_name"] != name or
+                        bound["character_realm"] != realm):
                     return self.reply(403, {"status": "wrong_character"})
                 updated = con.execute(
                     """UPDATE characters SET level=?, class_name=?,

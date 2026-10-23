@@ -271,6 +271,69 @@ class ReceiverTest(unittest.TestCase):
                 "SELECT used_at FROM claim_codes WHERE code_hash=?", (digest(code),)
             ).fetchone()[0])
 
+    def claim_unicode_character(self):
+        character = {
+            "name": "\u00c9owyn", "realm": "R\u00eaalm",
+            "class": "DRUID", "level": 12,
+        }
+        status, body = self.post("/claim", None, {
+            **character, "code": "SYNTHETIC_CLAIM",
+        })
+        self.assertEqual((status, body["status"]), (200, "claimed"))
+        return character, body["client_token"]
+
+    def test_unicode_identity_claim_and_update(self):
+        character, token = self.claim_unicode_character()
+        status, body = self.post("/character", token, character)
+        self.assertEqual((status, body["status"]), (200, "saved"))
+        with open_test_db(self.db) as con:
+            row = con.execute(
+                "SELECT level,claimed_by FROM characters WHERE name=? AND realm=?",
+                (character["name"], character["realm"]),
+            ).fetchone()
+        self.assertEqual(row, (12, "synthetic-discord-id"))
+
+    def test_unicode_identity_mismatches_do_not_update(self):
+        character, token = self.claim_unicode_character()
+        self.assertEqual(self.post("/character", token, character)[0], 200)
+        for changes in (
+            {"name": "\u00c9owen"},
+            {"realm": "R\u00ea alm"},
+            {"name": "\u00e9owyn"},
+            {"realm": "r\u00eaalm"},
+            {"name": "E\u0301owyn"},
+            {"realm": "Re\u0302alm"},
+        ):
+            with self.subTest(changes=changes):
+                status, body = self.post(
+                    "/character", token, {**character, **changes, "level": 30},
+                )
+                self.assertEqual((status, body["status"]), (403, "wrong_character"))
+                with open_test_db(self.db) as con:
+                    row = con.execute(
+                        "SELECT level,claimed_by FROM characters WHERE name=? AND realm=?",
+                        (character["name"], character["realm"]),
+                    ).fetchone()
+                self.assertEqual(row, (12, "synthetic-discord-id"))
+
+    def test_unicode_identity_unknown_and_revoked_tokens_rejected(self):
+        character, token = self.claim_unicode_character()
+        status, body = self.post("/character", "UNKNOWN_TOKEN", character)
+        self.assertEqual((status, body["status"]), (401, "unauthorized"))
+        with open_test_db(self.db) as con:
+            con.execute(
+                "UPDATE client_tokens SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=?",
+                (digest(token),),
+            )
+        status, body = self.post("/character", token, character)
+        self.assertEqual((status, body["status"]), (401, "unauthorized"))
+        with open_test_db(self.db) as con:
+            row = con.execute(
+                "SELECT level,claimed_by FROM characters WHERE name=? AND realm=?",
+                (character["name"], character["realm"]),
+            ).fetchone()
+        self.assertEqual(row, (None, "synthetic-discord-id"))
+
     def test_invalid_level_rejected(self):
         payload = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 999}
         self.assertEqual(self.post("/character", "ANY_TOKEN", payload)[0], 400)

@@ -1,7 +1,7 @@
 """Candidate per-character token client. Not installed or deployed.
 
 Only run against an explicitly configured test API during migration testing.
-Never prints claim codes, shared tokens, or client tokens.
+Never prints claim codes or client tokens. No server-wide secret required.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ CONFIG_DIR = Path(os.environ.get(
     "WOW_LEVEL_TRACKER_CONFIG_DIR",
     str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "WoWLevelTracker"),
 ))
-ENV_PATH = Path(os.environ.get("WOW_LEVEL_TRACKER_ENV_PATH", str(CONFIG_DIR / "server.env")))
 TOKEN_PATH = Path(os.environ.get("WOW_LEVEL_TRACKER_TOKEN_PATH", str(CONFIG_DIR / "client_tokens.json")))
 
 
@@ -88,17 +87,6 @@ def token_key(name: str, realm: str) -> str:
     return name + "|" + realm
 
 
-def shared_token(path: Path) -> str:
-    if not path.is_file():
-        raise SystemExit("Missing server.env. No requests sent.")
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        if line.strip().startswith("API_TOKEN="):
-            token = line.split("=", 1)[1].strip()
-            if token:
-                return token
-    raise SystemExit("API_TOKEN not found in server.env. No requests sent.")
-
-
 def load_tokens(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
@@ -125,11 +113,14 @@ def save_tokens(path: Path, tokens: dict[str, str]) -> None:
     temporary.replace(path)
 
 
-def post_json(base: str, route: str, token: str, payload: dict) -> tuple[int, dict]:
+def post_json(base: str, route: str, token: str | None, payload: dict) -> tuple[int, dict]:
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(
         base + route,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
+        headers=headers,
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=8) as response:
@@ -142,13 +133,12 @@ def post_json(base: str, route: str, token: str, payload: dict) -> tuple[int, di
 
 def process(
     text: str, *,
-    shared: str,
     tokens: dict[str, str],
     endpoint: str,
     token_path: Path,
     sender=post_json,
 ) -> dict[str, int]:
-    """Claims use shared token; character updates use only bound client tokens."""
+    """Claims use one-time codes; updates use bound per-character tokens."""
     characters = parse_characters(text)
     by_key = {token_key(c["name"], c["realm"]): c for c in characters}
     if not characters:
@@ -163,7 +153,7 @@ def process(
             continue
         payload = {**character, "code": claim["code"]}
         try:
-            status, body = sender(endpoint, "/claim", shared, payload)
+            status, body = sender(endpoint, "/claim", None, payload)
             new_token = body.get("client_token")
             if status != 200 or body.get("status") != "claimed" or not isinstance(new_token, str) or not new_token:
                 metrics["failed"] += 1
@@ -197,9 +187,8 @@ def main() -> None:
     selected = resolve_from_environment()
     endpoint = api_base()
     data = selected.read_text(encoding="utf-8-sig")
-    shared = shared_token(ENV_PATH)
     tokens = load_tokens(TOKEN_PATH)
-    results = process(data, shared=shared, tokens=tokens, endpoint=endpoint, token_path=TOKEN_PATH)
+    results = process(data, tokens=tokens, endpoint=endpoint, token_path=TOKEN_PATH)
     print("Selected SavedVariables file:", selected)
     print("Result counts (no tokens or claim codes):", results)
     if results["failed"]:

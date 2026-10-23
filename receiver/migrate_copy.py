@@ -6,6 +6,8 @@ explicitly supported legacy characters schema is accepted.
 from __future__ import annotations
 
 import argparse
+import os
+import tempfile
 from contextlib import closing
 from pathlib import Path
 import secrets
@@ -73,13 +75,19 @@ def migrate(source: Path, destination: Path):
         # writer may commit, but its later changes cannot enter this copy.
         old.execute("BEGIN")
         tables, source_cols = verify(old)
-        # Create destination exclusively with owner-only permissions.
-        import os
-        fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        os.close(fd)
+        # Work in the destination directory so publication is same-filesystem.
+        # A crash before publication leaves only a recognizable hidden temp file.
+        fd, temp_name = tempfile.mkstemp(
+            prefix=".wow-migrate-", suffix=".db", dir=destination.parent
+        )
+        temporary = Path(temp_name)
         try:
-            init_test_db(destination)
-            with closing(sqlite3.connect(destination)) as new:
+            if os.name != "nt":
+                os.fchmod(fd, 0o600)
+            os.close(fd)
+            fd = -1
+            init_test_db(temporary)
+            with closing(sqlite3.connect(temporary)) as new:
                 with new:
                     rows = old.execute("SELECT * FROM characters").fetchall()
                     names = [desc[0] for desc in old.execute("SELECT * FROM characters LIMIT 0").description]
@@ -108,12 +116,26 @@ def migrate(source: Path, destination: Path):
                     raise ValueError("Destination integrity check failed")
                 if new.execute("SELECT COUNT(*) FROM characters").fetchone()[0] != len(rows):
                     raise ValueError("Character count mismatch")
-            old.rollback()  # End read snapshot before reporting success.
+            # Persist the completed SQLite file before making it visible.
+            with open(temporary, "rb") as finished:
+                os.fsync(finished.fileno())
+            # Atomic no-clobber publication. Unlike os.replace(), os.link()
+            # fails if another process created destination in the meantime.
+            os.link(temporary, destination)
+            temporary.unlink()
+            if os.name == "posix":
+                directory_fd = os.open(destination.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            old.rollback()
             print(f"Verified copy: {len(rows)} characters; source unchanged")
             print(f"New database: {destination}")
-        except BaseException:
-            destination.unlink(missing_ok=True)
-            raise
+        finally:
+            if fd >= 0:
+                os.close(fd)
+            temporary.unlink(missing_ok=True)
 
 
 def main():

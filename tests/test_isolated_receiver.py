@@ -142,7 +142,7 @@ class ReceiverTest(unittest.TestCase):
             "name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 20
         })[0], 401)
 
-    def test_reclaim_rotates_old_token(self):
+    def test_claimed_character_cannot_reclaim_or_rotate_token(self):
         old = "SYNTHETIC_OLD_TOKEN"
         with open_test_db(self.db) as con:
             con.execute("UPDATE characters SET claimed_by='synthetic-discord-id' WHERE name='Druid'")
@@ -152,10 +152,16 @@ class ReceiverTest(unittest.TestCase):
             )
         data = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 19, "code": "SYNTHETIC_CLAIM"}
         status, result = self.post("/claim", None, data)
-        self.assertEqual(status, 200)
+        self.assertEqual((status, result["status"]), (403, "already_claimed"))
         payload = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 19}
-        self.assertEqual(self.post("/character", old, payload)[0], 401)
-        self.assertEqual(self.post("/character", result["client_token"], payload)[0], 200)
+        self.assertEqual(self.post("/character", old, payload)[0], 200)
+        with open_test_db(self.db) as con:
+            self.assertIsNone(con.execute(
+                "SELECT used_at FROM claim_codes WHERE code_hash=?",
+                (digest("SYNTHETIC_CLAIM"),)).fetchone()[0])
+            self.assertEqual(con.execute(
+                "SELECT COUNT(*) FROM client_tokens WHERE revoked_at IS NULL"
+            ).fetchone()[0], 1)
 
     def test_invalid_or_unclaimed_character(self):
         payload = {"name": "Hunter", "realm": "Test-Realm", "class": "HUNTER", "level": 12}

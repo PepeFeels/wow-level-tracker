@@ -28,7 +28,7 @@ def backup_database(con, path):
     destination = path.with_name(path.name + "." + stamp + ".bak")
     if destination.exists():
         raise FileExistsError(destination)
-    with sqlite3.connect(destination) as backup:
+    with closing(sqlite3.connect(destination)) as backup:
         con.backup(backup)
     destination.chmod(0o600)
     return destination

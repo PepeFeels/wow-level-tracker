@@ -41,7 +41,7 @@ class CharacterAdminTests(unittest.TestCase):
         return output.getvalue()
 
     def test_unique_random_ids_and_realm_filter(self):
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con:
             ids = [x[0] for x in con.execute("SELECT character_id FROM characters")]
         self.assertEqual(len(set(ids)), 2)
         self.assertTrue(all(len(x) == 24 for x in ids))
@@ -50,7 +50,7 @@ class CharacterAdminTests(unittest.TestCase):
 
     def test_reset_keeps_level_and_id_revokes_token(self):
         self.call("reset", "--id", self.cid, confirmation="RESET")
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con:
             self.assertEqual(con.execute(
                 "SELECT character_id,level,claimed_by FROM characters WHERE name='Character1'"
             ).fetchone(), (self.cid, 24, None))
@@ -59,12 +59,12 @@ class CharacterAdminTests(unittest.TestCase):
 
     def test_delete_only_selected_id(self):
         self.call("delete", "--id", self.cid, confirmation="DELETE")
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con:
             self.assertEqual(con.execute("SELECT name FROM characters").fetchall(), [("Character2",)])
 
     def test_cancel_makes_no_change(self):
         self.call("delete", "--id", self.cid, confirmation="no")
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con:
             self.assertEqual(con.execute("SELECT COUNT(*) FROM characters").fetchone()[0], 2)
         self.assertFalse(list(self.db.parent.glob("*.bak")))
 

@@ -99,7 +99,6 @@ class MigrationTest(unittest.TestCase):
         self.legacy()
         original_bytes = self.source.read_bytes()
         from receiver import migrate_copy
-        original_token = migrate_copy.secrets.token_hex
 
         def fail_after_destination_created(n):
             raise RuntimeError("synthetic interrupted copy")
@@ -110,6 +109,31 @@ class MigrationTest(unittest.TestCase):
 
         self.assertFalse(self.dest.exists())
         self.assertEqual(self.source.read_bytes(), original_bytes)
+
+
+    def test_destination_created_during_copy_is_not_overwritten(self):
+        self.legacy()
+        from receiver import migrate_copy
+        actual_link = migrate_copy.os.link
+
+        def race_link(src, dst):
+            Path(dst).write_bytes(b"RACE_WINNER")
+            return actual_link(src, dst)
+
+        with patch.object(migrate_copy.os, "link", side_effect=race_link):
+            with self.assertRaises(FileExistsError):
+                migrate(self.source, self.dest)
+        self.assertEqual(self.dest.read_bytes(), b"RACE_WINNER")
+        self.assertFalse(list(self.dest.parent.glob(".wow-migrate-*.db")))
+
+    def test_failure_before_publish_cleans_temp_file(self):
+        self.legacy()
+        from receiver import migrate_copy
+        with patch.object(migrate_copy.os, "link", side_effect=OSError("synthetic failure")):
+            with self.assertRaisesRegex(OSError, "synthetic failure"):
+                migrate(self.source, self.dest)
+        self.assertFalse(self.dest.exists())
+        self.assertFalse(list(self.dest.parent.glob(".wow-migrate-*.db")))
 
 
 if __name__ == "__main__":

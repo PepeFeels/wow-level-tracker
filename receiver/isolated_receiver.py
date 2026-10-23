@@ -45,6 +45,7 @@ def init_test_db(path: Path) -> None:
     with _db(path) as con:
         con.executescript("""
         CREATE TABLE IF NOT EXISTS characters (
+          character_id TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(12)))),
           name TEXT NOT NULL,
           realm TEXT NOT NULL,
           class_name TEXT,
@@ -52,8 +53,6 @@ def init_test_db(path: Path) -> None:
           updated_at TEXT,
           claimed_by TEXT,
           is_public INTEGER DEFAULT 1,
-          ownership_approved_by TEXT,
-          ownership_approved_at TEXT,
           PRIMARY KEY(name, realm)
         );
         CREATE TABLE IF NOT EXISTS claim_codes (
@@ -163,14 +162,12 @@ def create_handler(db_path: Path):
                 if datetime.now(timezone.utc) >= expiry:
                     return self.reply(403, {"status": "claim_expired"})
                 character = con.execute(
-                    "SELECT claimed_by, ownership_approved_by FROM characters WHERE name=? AND realm=?",
+                    "SELECT claimed_by FROM characters WHERE name=? AND realm=?",
                     (name, realm)
                 ).fetchone()
                 if character is None:
                     return self.reply(404, {"status": "unknown_character"})
-                if character["ownership_approved_by"] != code_row["discord_user_id"]:
-                    return self.reply(403, {"status": "ownership_not_approved"})
-                if character["claimed_by"] not in (None, code_row["discord_user_id"]):
+                if character["claimed_by"] is not None:
                     return self.reply(403, {"status": "already_claimed"})
                 used = con.execute(
                     """UPDATE claim_codes SET used_at=CURRENT_TIMESTAMP,

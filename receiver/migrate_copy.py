@@ -68,7 +68,10 @@ def migrate(source: Path, destination: Path):
         raise ValueError("Source and destination must differ")
     if source.is_symlink() or not source.is_file() or destination.exists() or destination.is_symlink():
         raise ValueError("Source must be an existing regular file; destination must not exist")
-    with closing(sqlite3.connect(f"file:{source}?mode=ro", uri=True)) as old:
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as old:
+        # Pin one consistent read snapshot across all tables. A concurrent
+        # writer may commit, but its later changes cannot enter this copy.
+        old.execute("BEGIN")
         tables, source_cols = verify(old)
         # Create destination exclusively with owner-only permissions.
         import os
@@ -105,6 +108,7 @@ def migrate(source: Path, destination: Path):
                     raise ValueError("Destination integrity check failed")
                 if new.execute("SELECT COUNT(*) FROM characters").fetchone()[0] != len(rows):
                     raise ValueError("Character count mismatch")
+            old.rollback()  # End read snapshot before reporting success.
             print(f"Verified copy: {len(rows)} characters; source unchanged")
             print(f"New database: {destination}")
         except BaseException:

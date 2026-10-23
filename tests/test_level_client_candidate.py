@@ -1,4 +1,5 @@
 """Candidate client tests; no real tokens, WoW data or network calls."""
+import io
 import sys
 import tempfile
 import unittest
@@ -77,6 +78,51 @@ class ClientTests(unittest.TestCase):
             sent = urlopen.call_args.args[0]
             self.assertIsNone(sent.get_header("Authorization"))
             self.assertEqual(sent.get_method(), "POST")
+
+    def test_post_json_closes_http_error_and_reraises_same_exception(self):
+        for route, token, code in (
+            ("/claim", None, 403),
+            ("/character", "SYNTHETIC_TOKEN", 401),
+        ):
+            with self.subTest(route=route):
+                response = io.BytesIO(b"not json")
+                error = client.urllib.error.HTTPError(
+                    "http://127.0.0.1" + route, code, "Rejected", {}, response,
+                )
+                self.addCleanup(error.close)
+                with patch.object(client.urllib.request, "urlopen", side_effect=error):
+                    with self.assertRaises(client.urllib.error.HTTPError) as caught:
+                        client.post_json("http://127.0.0.1", route, token, {})
+                self.assertIs(caught.exception, error)
+                self.assertEqual(caught.exception.code, code)
+                self.assertTrue(response.closed)
+
+    def test_process_closes_http_errors_and_preserves_failure_counts(self):
+        responses = [io.BytesIO(b"not json"), io.BytesIO(b"not json")]
+        errors = [
+            client.urllib.error.HTTPError(
+                "http://127.0.0.1" + route, code, "Rejected", {}, response,
+            )
+            for route, code, response in zip(
+                ("/claim", "/character"), (403, 401), responses,
+            )
+        ]
+        for error in errors:
+            self.addCleanup(error.close)
+        tokens = {"Hunter|Test-Realm": "SYNTHETIC_HUNTER_TOKEN"}
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(client.urllib.request, "urlopen", side_effect=errors) as urlopen:
+                stats = client.process(
+                    SYNTHETIC_LUA, tokens=tokens,
+                    endpoint="http://127.0.0.1",
+                    token_path=Path(folder) / "unused.dpapi",
+                )
+            self.assertEqual(urlopen.call_count, 2)
+        self.assertEqual(stats, {
+            "characters": 2, "claimed": 0, "sent": 0, "skipped": 1, "failed": 2,
+        })
+        self.assertEqual(tokens, {"Hunter|Test-Realm": "SYNTHETIC_HUNTER_TOKEN"})
+        self.assertTrue(all(response.closed for response in responses))
 
     def test_missing_individual_token_skips_character(self):
         calls = []

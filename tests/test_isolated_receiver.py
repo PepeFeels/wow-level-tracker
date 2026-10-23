@@ -1,5 +1,6 @@
 """HTTP-level tests run only against synthetic temp databases on localhost."""
 import hashlib
+import io
 from contextlib import contextmanager
 import json
 import sqlite3
@@ -9,6 +10,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -69,7 +71,34 @@ class ReceiverTest(unittest.TestCase):
             with urllib.request.urlopen(req, timeout=3) as response:
                 return response.status, json.load(response)
         except urllib.error.HTTPError as error:
-            return error.code, json.loads(error.read())
+            with error:
+                return error.code, json.loads(error.read())
+
+    def test_post_closes_http_error_after_parsing(self):
+        for code in (400, 401, 403, 409, 429):
+            with self.subTest(code=code):
+                response = io.BytesIO(b'{"status":"rejected"}')
+                error = urllib.error.HTTPError(
+                    "http://127.0.0.1/claim", code, "Rejected", {}, response,
+                )
+                self.addCleanup(error.close)
+                with patch.object(urllib.request, "urlopen", side_effect=error):
+                    self.assertEqual(
+                        self.post("/claim", None, {}),
+                        (code, {"status": "rejected"}),
+                    )
+                self.assertTrue(response.closed)
+
+    def test_post_closes_http_error_when_json_parsing_raises(self):
+        response = io.BytesIO(b"not json")
+        error = urllib.error.HTTPError(
+            "http://127.0.0.1/claim", 403, "Forbidden", {}, response,
+        )
+        self.addCleanup(error.close)
+        with patch.object(urllib.request, "urlopen", side_effect=error):
+            with self.assertRaises(json.JSONDecodeError):
+                self.post("/claim", None, {})
+        self.assertTrue(response.closed)
 
     def test_claim_and_per_character_authorization(self):
         druid = {"name": "Druid", "realm": "Test-Realm", "class": "DRUID", "level": 12}

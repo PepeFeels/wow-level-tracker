@@ -117,12 +117,16 @@ def post_json(base: str, route: str, token: str | None, payload: dict) -> tuple[
         headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=8) as response:
-        try:
-            body = json.loads(response.read().decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            body = {}
-        return response.status, body if isinstance(body, dict) else {}
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            try:
+                body = json.loads(response.read().decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                body = {}
+            return response.status, body if isinstance(body, dict) else {}
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise
 
 
 def process(

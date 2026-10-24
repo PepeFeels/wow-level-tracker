@@ -1,0 +1,84 @@
+"""Native Windows x64 build only, from a pre-provisioned locked venv.
+Never installs packages, cross-compiles, publishes or changes a service.
+"""
+import argparse,hashlib,importlib.metadata,io,json,os,platform,struct,subprocess,sys,unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+
+def normalize(name):return name.lower().replace('_','-').replace('.','-')
+
+def validate_environment(expected):
+    if os.name!='nt' or struct.calcsize('P')!=8 or platform.machine().lower() not in ('amd64','x86_64'):
+        raise ValueError('Native Windows x64 required; Linux EXEs are not accepted')
+    if platform.python_version()!=expected or sys.version_info[:2]!=(3,12):
+        raise ValueError('Use the exact declared CPython 3.12 patch version')
+    if sys.prefix==sys.base_prefix or os.environ.get('PYTHONPATH'):
+        raise ValueError('Clean isolated venv required, without PYTHONPATH')
+    configuration=Path(sys.prefix)/'pyvenv.cfg'
+    if 'include-system-site-packages = false' not in configuration.read_text().lower():
+        raise ValueError('System site packages must be excluded')
+    locked=json.loads((ROOT/'windows/build-dependencies.json').read_text())
+    installed={normalize(d.metadata['Name']):d.version for d in importlib.metadata.distributions()}
+    if set(installed)-set(locked)-{'pip'}:
+        raise ValueError('Unexpected build-environment distributions')
+    for name,item in locked.items():
+        if installed.get(name)!=item['version']:raise ValueError('Missing or mismatched build dependency: '+name)
+    return installed
+
+def run_tests(patterns,output):
+    loader=unittest.TestLoader();suite=unittest.TestSuite()
+    for pattern in patterns:suite.addTests(loader.discover(str(ROOT/'tests'),pattern=pattern))
+    log=io.StringIO();result=unittest.TextTestRunner(stream=log,verbosity=2).run(suite)
+    output.write_text(log.getvalue(),encoding='utf-8')
+    if not result.wasSuccessful() or result.skipped:
+        raise ValueError('Required native Windows tests failed or skipped; see '+output.name)
+    return {'tests':result.testsRun,'skipped':len(result.skipped),'failures':len(result.failures),'errors':len(result.errors)}
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--expected-python',required=True,help='Exact provisioned CPython 3.12.x patch, recorded in provenance')
+    args=parser.parse_args()
+    installed=validate_environment(args.expected_python)
+    sys.path.insert(0,str(ROOT));os.chdir(ROOT)
+    os.environ['PYTHONDONTWRITEBYTECODE']='1'
+    output,work=ROOT/'build/windows-beta',ROOT/'build/windows-beta-work'
+    if output.exists() or work.exists() or output.is_symlink() or work.is_symlink():
+        raise ValueError('Refusing to overwrite any prior build; retain it and use a fresh workspace')
+    output.mkdir(parents=True,exist_ok=False);work.mkdir(exist_ok=False)
+    patterns=['test_oauth_workflow.py','test_windows_beta.py','test_credential_vault.py',
+        'test_windows_dpapi_client_integration.py','test_install_selection.py',
+        'test_savedvariables.py','test_level_client_candidate.py','test_e2e_code_claim.py','test_enrollment.py']
+    source_results=run_tests(patterns,work/'native-source-tests.log')
+    environment={**os.environ,'PYTHONHASHSEED':'0','SOURCE_DATE_EPOCH':'1609459200','PYTHONNOUSERSITE':'1','PYINSTALLER_CONFIG_DIR':str(work/'cache')}
+    command=[sys.executable,'-I','-B','-m','PyInstaller','--onefile','--console','--noupx',
+        '--name','WoWForeverLevelTracker','--paths',str(ROOT/'windows'),
+        '--collect-all','tzdata','--hidden-import','ctypes.wintypes',
+        '--distpath',str(output),'--workpath',str(work/'pyinstaller'),'--specpath',str(work),
+        str(ROOT/'windows/browser_client.py')]
+    with (work/'pyinstaller.log').open('w',encoding='utf-8') as log:
+        subprocess.run(command,cwd=ROOT,env=environment,stdout=log,stderr=subprocess.STDOUT,check=True)
+    exe=output/'WoWForeverLevelTracker.exe'
+    if not exe.is_file() or exe.read_bytes()[:2]!=b'MZ':raise ValueError('Windows executable missing')
+    for arguments in (['--help'],['--check-runtime']):
+        result=subprocess.run([str(exe),*arguments],capture_output=True,text=True,timeout=30)
+        if result.returncode:raise ValueError('Frozen executable smoke failed')
+    os.environ['WLT_TEST_WINDOWS_EXE']=str(exe)
+    frozen_results=run_tests(['test_frozen_windows.py'],work/'frozen-acceptance.log')
+    sources={}
+    for folder in ('windows','receiver','tests','tools'):
+        for p in sorted((ROOT/folder).glob('*')):
+            if p.is_file():sources[p.relative_to(ROOT).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
+    provenance={'python':platform.python_version(),'platform':platform.platform(),
+        'build_distributions':installed,'source_sha256':sources,'source_tests':source_results,
+        'frozen_tests':frozen_results,'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
+        'dependency_lock_sha256':hashlib.sha256((ROOT/'windows/requirements-build.lock').read_bytes()).hexdigest(),
+        'status':'native synthetic candidate; real OAuth/browser and clean-machine acceptance still required'}
+    (work/'provenance.json').write_text(json.dumps(provenance,indent=2)+'\n',encoding='utf-8')
+    (output/'SHA256SUMS.txt').write_text(provenance['exe_sha256']+'  '+exe.name+'\n',encoding='ascii')
+    print('Native synthetic candidate:',exe)
+    print('Not a distribution ZIP or release approval. Evidence retained in build/windows-beta-work.')
+
+if __name__=='__main__':
+    try:main()
+    except (ValueError,OSError,subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error)) from None

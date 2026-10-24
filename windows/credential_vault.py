@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import tempfile
 from pathlib import Path
 
 MAGIC = "WLT-DPAPI-v1:"
@@ -68,10 +69,13 @@ def save_vault(path: Path, tokens: dict[str, str]) -> None:
         _crypt(json.dumps(tokens, ensure_ascii=False).encode("utf-8"), decrypt=False)
     ).decode("ascii")
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    descriptor, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    tmp = Path(temporary)
     try:
-        with tmp.open("x", encoding="ascii") as stream:
+        with os.fdopen(descriptor, "w", encoding="ascii") as stream:
             stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -80,7 +84,11 @@ def save_vault(path: Path, tokens: dict[str, str]) -> None:
 def load_vault(path: Path) -> dict[str, str]:
     if not path.exists():
         return {}
-    data = path.read_text(encoding="ascii")
+    with path.open("rb") as stream:
+        raw = stream.read(1_048_577)
+    if len(raw) > 1_048_576:
+        raise ValueError("Credential file exceeds size limit")
+    data = raw.decode("ascii")
     if not data.startswith(MAGIC):
         raise ValueError("Plaintext or unknown token file refused; manual migration required")
     result = json.loads(_crypt(base64.b64decode(data[len(MAGIC):], validate=True),

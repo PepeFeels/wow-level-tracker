@@ -6,7 +6,7 @@ Never migrate a live database with this module.
 from __future__ import annotations
 
 import hashlib
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import os
 import threading
@@ -39,8 +39,22 @@ def _db(path: Path):
         connection.close()
 
 
+def _require_legacy_schema(path: Path):
+    """Never run legacy writers against the isolated versioned enrollment schema."""
+    path = Path(path)
+    if not path.exists():
+        return
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        if con.execute("""
+            SELECT 1 FROM sqlite_master WHERE type='table' AND name IN
+            ('tracker_enrollment_schema','enrollment_authorizations','character_registrations')
+        """).fetchone():
+            raise ValueError("Versioned enrollment DB requires its separate enrollment API")
+
+
 def init_test_db(path: Path) -> None:
     """For disposable test databases only, not for production migration."""
+    _require_legacy_schema(path)
     with _db(path) as con:
         con.executescript("""
         CREATE TABLE IF NOT EXISTS characters (
@@ -77,6 +91,7 @@ def create_handler(db_path: Path):
     """Create a standard-library HTTP handler bound only to a chosen test DB."""
     if not db_path.is_file():
         raise FileNotFoundError("Explicit test DB must already exist.")
+    _require_legacy_schema(db_path)
 
     # In-process defense in depth for the localhost test receiver only.
     # Public ingress needs durable, identity-aware and proxy-level rate limiting.

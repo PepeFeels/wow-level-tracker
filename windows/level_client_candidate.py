@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from savedvariables import (SavedVariablesError, read_database, characters_from_database,
+                            claims_from_database, read_file)
 from install_selection import resolve_from_environment
 from credential_vault import load_vault, save_vault
 
@@ -36,52 +37,20 @@ def api_base() -> str:
     return value
 
 
-def string_field(block: str, name: str) -> str | None:
-    match = re.search(
-        r'\["' + re.escape(name) + r'"\]\s*=\s*("(?:\\.|[^"\\])*")',
-        block,
-    )
-    if not match:
-        return None
-    try:
-        return json.loads(match.group(1))
-    except (ValueError, TypeError):
-        return None
-
-
 def parse_characters(text: str) -> list[dict]:
-    """Extract complete flat character entries from WoW's SavedVariables."""
-    found = {}
-    for block in re.findall(r'\["[^"]+"\]\s*=\s*\{([^{}]*)\}', text, re.DOTALL):
-        fields = {}
-        for name in ("name", "realm", "class"):
-            fields[name] = string_field(block, name)
-        level_match = re.search(r'\["level"\]\s*=\s*(\d+)', block)
-        if level_match:
-            fields["level"] = int(level_match.group(1))
-        if (
-            all(isinstance(fields.get(k), str) and 1 <= len(fields[k]) <= MAX_TEXT
-                for k in ("name", "realm", "class"))
-            and isinstance(fields.get("level"), int)
-            and 1 <= fields["level"] <= 60
-        ):
-            found.setdefault(token_key(fields["name"], fields["realm"]), fields)
-    return list(found.values())
+    """Compatibility helper: invalid or ambiguous input returns no characters."""
+    try:
+        return characters_from_database(read_database(text))
+    except (SavedVariablesError, UnicodeError, ValueError):
+        return []
 
 
 def parse_claims(text: str) -> list[dict]:
-    """Parse flat claim entries; do not display their code values."""
-    claims = []
-    pattern = r'\["([^"]+)"\]\s*=\s*\{([^{}]*\["code"\][^{}]*)\}'
-    for match in re.finditer(pattern, text, re.DOTALL):
-        key, block = match.groups()
-        code = string_field(block, "code")
-        if not code or "-" not in key:
-            continue
-        realm, name = key.rsplit("-", 1)
-        if name and realm:
-            claims.append({"code": code, "name": name, "realm": realm})
-    return claims
+    """Legacy test protocol only; invalid input returns no claims."""
+    try:
+        return claims_from_database(read_database(text))
+    except (SavedVariablesError, UnicodeError, ValueError):
+        return []
 
 
 def token_key(name: str, realm: str) -> str:
@@ -137,14 +106,20 @@ def process(
     sender=post_json,
 ) -> dict[str, int]:
     """Claims use one-time codes; updates use bound per-character tokens."""
-    characters = parse_characters(text)
+    # Validate the entire document, including legacy claims, before any request.
+    try:
+        db = read_database(text)
+        characters = characters_from_database(db)
+        claims = claims_from_database(db)
+    except (SavedVariablesError, UnicodeError, ValueError) as exc:
+        raise SystemExit("Invalid or ambiguous SavedVariables. No requests sent.") from exc
     by_key = {token_key(c["name"], c["realm"]): c for c in characters}
     if not characters:
         raise SystemExit("No complete character records. No requests sent.")
 
     metrics = {"characters": len(characters), "claimed": 0, "sent": 0,
                "skipped": 0, "failed": 0}
-    for claim in parse_claims(text):
+    for claim in claims:
         key = token_key(claim["name"], claim["realm"])
         character = by_key.get(key)
         if character is None or tokens.get(key):
@@ -185,7 +160,10 @@ def main() -> None:
     # Confirm path and configuration before any request.
     selected = resolve_from_environment()
     endpoint = api_base()
-    data = selected.read_text(encoding="utf-8-sig")
+    try:
+        data = read_file(selected)
+    except (OSError, SavedVariablesError) as exc:
+        raise SystemExit("Cannot read bounded SavedVariables. No requests sent.") from exc
     tokens = load_tokens(TOKEN_PATH)
     results = process(data, tokens=tokens, endpoint=endpoint, token_path=TOKEN_PATH)
     print("SavedVariables file selected.")

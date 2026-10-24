@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the WoW Forever Discord guild level overview
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=wlt-discord-overview.service
+
+[Install]
+WantedBy=timers.target

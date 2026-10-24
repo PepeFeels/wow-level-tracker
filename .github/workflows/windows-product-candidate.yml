@@ -1,0 +1,55 @@
+name: Native Windows product candidate (not a release)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['product/**']
+    paths:
+      - 'windows/**'
+      - 'receiver/**'
+      - 'tests/**'
+      - 'tools/**'
+      - 'addon/**'
+      - 'releases/**'
+      - 'windows/requirements-build.lock'
+      - '.github/workflows/windows-product-candidate.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native-candidate:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Create isolated locked build environment
+        shell: pwsh
+        run: |
+          $venv = Join-Path $env:RUNNER_TEMP 'wlt-product-venv'
+          python -m venv $venv
+          $python = Join-Path $venv 'Scripts/python.exe'
+          & $python -m pip install --require-hashes --only-binary=:all: -r windows/requirements-build.lock
+          "WLT_BUILD_PYTHON=$python" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Build and validate native Windows x64 candidate
+        shell: pwsh
+        run: |
+          $version = & $env:WLT_BUILD_PYTHON -c "import platform; print(platform.python_version())"
+          & $env:WLT_BUILD_PYTHON -I -B tools/build_windows_beta.py --expected-python $version
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows build or DPAPI acceptance failed.' }
+      - name: Assemble both local candidate packages
+        shell: pwsh
+        run: |
+          & $env:WLT_BUILD_PYTHON -I -B tools/package_local_candidates.py --output dist/local-candidates/windows-${{ github.run_number }}
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate packaging failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wow-forever-level-tracker-local-candidates
+          path: |
+            dist/local-candidates/windows-${{ github.run_number }}/*.zip
+            dist/local-candidates/windows-${{ github.run_number }}/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: error

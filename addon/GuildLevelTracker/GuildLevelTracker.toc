@@ -1,0 +1,7 @@
+# Interface intentionally omitted: WoW Forever build/API compatibility is unverified.
+## Title: WoW Forever Level Tracker BETA
+## Notes: Local character snapshots only; self-declared data, no enrollment.
+## Version: 0.1.0-beta
+## SavedVariables: GuildLevelTrackerDB
+
+Tracker.lua

@@ -58,7 +58,7 @@ class StartupTests(unittest.TestCase):
             startup = Startup(registry=self.registry)
             self.assertEqual(
                 startup.install_root,
-                Path(temp) / 'Programs' / 'WoWForeverLevelTracker' / 'Build7',
+                (Path(temp) / 'Programs' / 'WoWForeverLevelTracker' / 'Build7').resolve(),
             )
 
     def test_missing_or_unverified_exe_never_writes(self):

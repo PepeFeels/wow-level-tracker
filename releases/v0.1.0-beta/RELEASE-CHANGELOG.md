@@ -1,18 +1,19 @@
-# 0.1.0-beta - unreleased
+# WoW Forever Level Tracker 0.1.0-beta — Windows prerelease
 
-HOLD: both packages must pass the release checklist before distribution.
+- Build 7 uses a separate per-user profile and startup entry, preserving Build 6.
+- SavedVariables discovery targets the permanent `_forever_` installation and
+  requires explicit account selection when more than one account is found.
+- The client supports the addon's nested and legacy SavedVariables layouts and
+  rejects ambiguous/malformed character batches before sending.
+- Discord OAuth, DPAPI credential storage, explicit enrollment, owner-scoped
+  updates and visibility controls are covered by regression and isolated
+  client/receiver acceptance tests.
+- Automatic sync is off by default. A user-triggered sync sends only enrolled
+  records from the selected SavedVariables file.
+- Addon declares the observed Interface value `16001`. WoW Forever addon loading
+  and authentic SavedVariables generation remain unverified and are an
+  explicitly accepted beta risk.
+- No `/levels` Discord slash command is included or promised.
 
-Implemented candidate changes:
-- Local addon snapshots of exact character name/realm, class and level 1-60.
-- Preserve legacy records and extra fields; refuse conflicting identities/levels.
-- /wlt help/status and candidate login/world-entry/level-up event handlers.
-- Bounded non-executing Windows SavedVariables parser; reject duplicate or malformed
-  batches before requests, and support nested literal extras and UTF-8 escapes.
-- Development DPAPI vault and legacy claim/update diagnostic; these are not a
-  completed Discord browser-authentication flow.
-- Isolated Phase 1 enrollment foundation and synthetic regression tests.
-
-Not implemented or verified for release: browser-auth adapter, enrollment-compatible
-updates and lifecycle/privacy integration, Windows install/runtime validation,
-addon target compatibility, and executable Lua regressions. Earlier demonstrations
-of extraction/Discord display do not establish this candidate's readiness.
+Build 6 remains available as a separate fallback. See the installation guide
+for profile isolation and rollback instructions.

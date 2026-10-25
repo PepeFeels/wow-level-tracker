@@ -42,7 +42,7 @@ class AddonBetaTests(unittest.TestCase):
         toc = (folder / "GuildLevelTracker.toc").read_text()
         self.assertIn("## SavedVariables: GuildLevelTrackerDB", toc)
         self.assertIn("## Version: 0.1.0-beta", toc)
-        self.assertNotIn("## Interface:", toc)
+        self.assertIn("## Interface: 16001", toc)
         references = [line.strip() for line in toc.splitlines()
                       if line.strip() and not line.startswith("#")]
         self.assertEqual(references, ["Tracker.lua"])

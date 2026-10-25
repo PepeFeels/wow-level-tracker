@@ -18,6 +18,12 @@ EXE = 'build/windows-beta/WoWForeverLevelTracker.exe'
 GATES = ('addon_target_evidence', 'lua_regressions', 'browser_auth',
          'enrollment_updates', 'auth_recovery_privacy', 'windows_runtime',
          'windows_build', 'content_privacy_review', 'end_to_end', 'synthetic_tests')
+WAIVABLE_GATES = {'addon_target_evidence'}
+RUNTIME_WAIVER = {
+    'accepted_by': 'Project owner',
+    'scope': 'WoW Forever addon loading and authentic SavedVariables generation only',
+    'evidence': 'Explicit project-owner acceptance in release task step 53; no claim of runtime compatibility.',
+}
 PACKAGES = {
     'WoWForeverLevelTracker-Addon-' + TAG + '.zip': {
         'GuildLevelTracker/GuildLevelTracker.toc': 'addon/GuildLevelTracker/GuildLevelTracker.toc',
@@ -71,11 +77,22 @@ def inspect(root):
     if not isinstance(gates, dict) or set(gates) != set(GATES):
         blockers.append('Readiness record must contain every required gate exactly once')
         gates = {}
+    waivers = state.get('accepted_risks', {})
+    if not isinstance(waivers, dict) or set(waivers) - WAIVABLE_GATES:
+        blockers.append('Only the documented WoW Forever runtime risk may be waived')
+        waivers = {}
     for name in GATES:
         gate = gates.get(name, {})
-        if (not isinstance(gate, dict) or gate.get('status') != 'passed'
-                or not isinstance(gate.get('evidence'), str) or not gate['evidence'].strip()):
+        if not isinstance(gate, dict) or not isinstance(gate.get('evidence'), str) or not gate['evidence'].strip():
             blockers.append('Unverified gate: ' + name)
+            continue
+        if gate.get('status') == 'passed':
+            if name in waivers:
+                blockers.append('A passed gate cannot also be marked waived: ' + name)
+            continue
+        if name in WAIVABLE_GATES and gate.get('status') == 'waived' and waivers.get(name) == RUNTIME_WAIVER:
+            continue
+        blockers.append('Unverified gate: ' + name)
     expected = state.get('reviewed_input_sha256', {})
     if not isinstance(expected, dict) or set(expected) != set(INPUTS):
         blockers.append('Every exact package input and release notes need a reviewed SHA-256')

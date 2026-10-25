@@ -3,46 +3,54 @@
   "gates": {
     "addon_target_evidence": {
       "status": "waived",
-      "evidence": "Project-owner step 53 acceptance covers only live WoW Forever addon loading and authentic SavedVariables generation. The release does not claim runtime compatibility."
+      "evidence": "Project-owner step 53 explicitly accepts only live WoW Forever addon loading and authentic SavedVariables generation risk; no runtime compatibility claim."
     },
     "lua_regressions": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "GitHub Actions run 40203775466, Ubuntu 24.04.5; isolated lua5.1 5.1.5-9build2 reports Lua 5.1.5. Full suite 295 tests, 279 passed, 0 failures, 0 errors, 16 platform-expected skips. All seven Lua-runtime-dependent tests ran; no Lua test was skipped."
     },
     "browser_auth": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "GitHub Actions Python checks 40203775440 and Windows preview run 40203775430 succeeded; Windows run executed 295 tests with 0 failures/errors. Frozen exact Build 7 acceptance also passed against synthetic local receiver."
     },
     "enrollment_updates": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "Windows preview and Linux Lua/full-regression runs 40203775430 and 40203775466 succeeded; enrollment, owner-scoped update and isolated receiver scenarios passed. Exact EXE frozen acceptance log records 1 test passed."
     },
     "auth_recovery_privacy": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "Regression runs 40203775430/40203775466 and exact frozen EXE acceptance cover OAuth mock, DPAPI, rotation, revoke, logout, token privacy and failure handling; no failures."
     },
     "windows_runtime": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "Exact EXE SHA-256 d208faf38ad05ac296f2004482ee83e1d007a57a975cfbed5493171a22bda028 copied to fresh user-writable install folder; --check-runtime and --check-ui each exited 0 under normal non-admin user context."
     },
     "windows_build": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "Build provenance: Python 3.12.10, PyInstaller 6.22.3, source commit b8e65625 ancestor of main, source tests 168/168 pass, frozen acceptance 1/1 pass, EXE SHA-256 d208faf38ad05ac296f2004482ee83e1d007a57a975cfbed5493171a22bda028."
     },
     "content_privacy_review": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "Manual allowlist review plus prepare_beta_release.py scanner: Windows EXE, addon source files, install docs, changelog and release notes only. No tokens, profiles, databases, DPAPI vaults or SavedVariables are package inputs."
     },
     "end_to_end": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "Frozen Build 7 acceptance against isolated local receiver: 1 test passed; synthetic OAuth, enrollment, update, token rotation/revoke and logout. No PROD endpoint or credentials."
     },
     "synthetic_tests": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "passed",
+      "evidence": "GitHub Actions 40203775466: 295 total, 279 passed, 0 failures/errors, 16 platform-expected skips; Windows Actions 40203775430: 295 total, 0 failures/errors, 8 platform skips. Exact frozen EXE acceptance: 1/1 pass."
     }
   },
-  "reviewed_input_sha256": {},
+  "reviewed_input_sha256": {
+    "addon/GuildLevelTracker/GuildLevelTracker.toc": "8ea5a849cd8175c224e89f973a2f99994a57c596892ff704afd5365f3c81f41b",
+    "addon/GuildLevelTracker/Tracker.lua": "c6fa26f3c1c339b4f0adbf23b4794acebc8fa7249dcb618c22192bf8a043b3b6",
+    "build/windows-beta/WoWForeverLevelTracker.exe": "d208faf38ad05ac296f2004482ee83e1d007a57a975cfbed5493171a22bda028",
+    "releases/v0.1.0-beta/INSTALL-ADDON.md": "3a666e7241ed4f7dc5f2a36c803d722721346cbc99671386b4258961e4f20079",
+    "releases/v0.1.0-beta/INSTALL-WINDOWS.md": "3fe3135b9dfce1c95e398cf4cfee7fd9b389095b7058023869344d7ee728d4e9",
+    "releases/v0.1.0-beta/RELEASE-CHANGELOG.md": "ed86c85d70596b0166da512b6cb41d248a454ebcefca57b4ef687545b96c19f4",
+    "releases/v0.1.0-beta/RELEASE-NOTES.md": "ba2040620f37c990cdf4b71de1778b7a7f1f1ba08c5a436ab19a637143701a28"
+  },
   "accepted_risks": {
     "addon_target_evidence": {
       "accepted_by": "Project owner",

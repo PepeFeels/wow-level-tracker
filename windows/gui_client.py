@@ -17,6 +17,7 @@ from savedvariables import read_file
 from windows_startup import Startup, SingleInstance
 from receiver_settings import ReceiverSettings, DEFAULT_RECEIVER
 from install_selection import DEFAULT_WOW_ROOT, expected_savedvariables_example
+from profile_paths import build7_profile_path
 
 
 
@@ -59,7 +60,7 @@ class TrackerWindow:
         self._after_ids = set()
         self.root.bind('<Destroy>', self._cancel_after, add='+')
         self.root.protocol('WM_DELETE_WINDOW', self.close)
-        self.profile = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'WoWLevelTracker'
+        self.profile = build7_profile_path()
         self.settings = ReceiverSettings(self.profile)
         self.preferences = GuiPreferences(self.profile)
         self.api = tk.StringVar(value=DEFAULT_RECEIVER)

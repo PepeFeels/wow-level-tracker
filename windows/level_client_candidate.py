@@ -15,12 +15,10 @@ from savedvariables import (SavedVariablesError, read_database, characters_from_
                             claims_from_database, read_file)
 from install_selection import resolve_from_environment
 from credential_vault import load_vault, save_vault
+from profile_paths import build7_profile_path
 
 MAX_TEXT = 80
-CONFIG_DIR = Path(os.environ.get(
-    "WOW_LEVEL_TRACKER_CONFIG_DIR",
-    str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "WoWLevelTracker"),
-))
+CONFIG_DIR = build7_profile_path()
 TOKEN_PATH = Path(os.environ.get("WOW_LEVEL_TRACKER_TOKEN_PATH", str(CONFIG_DIR / "client_tokens.dpapi")))
 
 

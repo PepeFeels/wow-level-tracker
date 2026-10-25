@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'windows'))
 from windows_startup import Startup, SingleInstance, VALUE
 
@@ -43,6 +43,23 @@ class StartupTests(unittest.TestCase):
         self.startup.disable()
         self.startup.disable()
         self.assertFalse(self.startup.enabled())
+
+    def test_build7_autostart_does_not_replace_build6_value(self):
+        legacy_name = 'WoWForeverLevelTracker'
+        legacy_command = 'C:\\Build6\\WoWForeverLevelTracker.exe'
+        self.values[legacy_name] = (legacy_command, self.registry.REG_SZ)
+        self.startup.enable()
+        self.assertEqual(self.values[legacy_name], (legacy_command, self.registry.REG_SZ))
+        self.assertEqual(list(self.values), [legacy_name, VALUE])
+
+    def test_default_install_root_is_separate_from_build6(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(
+                os.environ, {'LOCALAPPDATA': temp}):
+            startup = Startup(registry=self.registry)
+            self.assertEqual(
+                startup.install_root,
+                Path(temp) / 'Programs' / 'WoWForeverLevelTracker' / 'Build7',
+            )
 
     def test_missing_or_unverified_exe_never_writes(self):
         self.exe.unlink()

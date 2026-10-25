@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, parse_qs
 import urllib.request, urllib.error
 import webbrowser
 from credential_vault import load_vault, save_vault
+from profile_paths import build7_profile_path
 from install_selection import SelectionError, resolve_from_environment
 from savedvariables import read_file, read_database, characters_from_database, valid_text
 
@@ -242,7 +243,7 @@ def main():
         return
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--api',required=True,help='Explicit receiver origin; no default')
-    parser.add_argument('--profile',type=Path,default=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'WoWLevelTracker')
+    parser.add_argument('--profile',type=Path,default=build7_profile_path())
     parser.add_argument('--loopback-test',action='store_true',help='Allow HTTP 127.0.0.1 only')
     sub=parser.add_subparsers(dest='action',required=True)
     sub.add_parser('login');sub.add_parser('logout')

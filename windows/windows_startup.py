@@ -7,13 +7,14 @@ import subprocess
 import sys
 
 RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
-VALUE = 'WoWForeverLevelTracker'
+VALUE = 'WoWForeverLevelTrackerBuild7'
 
 
 class Startup:
     def __init__(self, executable=None, *, registry=None, install_root=None):
         self.executable = Path(executable or sys.executable).resolve()
-        self.install_root = Path(install_root or Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'Programs' / VALUE).resolve()
+        self.install_root = Path(install_root or Path(os.environ.get('LOCALAPPDATA', str(Path.home())))
+                                 / 'Programs' / 'WoWForeverLevelTracker' / 'Build7').resolve()
         if registry is None and os.name == 'nt':
             import winreg
             registry = winreg

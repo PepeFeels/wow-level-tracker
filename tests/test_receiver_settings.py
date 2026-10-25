@@ -64,24 +64,24 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(self.settings.select(self.settings.current()).folder, client.folder)
 
     def test_explicit_legacy_folder_is_pinned_on_restart_without_copy(self):
-        legacy = Path(self.tmp.name) / 'old-build-2-profile'
+        legacy = (Path(self.tmp.name) / 'old-build-2-profile').resolve()
         credentials = legacy / 'oauth_characters.dpapi'
         self.data[credentials] = {'_endpoint': DEFAULT_RECEIVER, '_user': 'user', 'Druid|Test-Realm': 'synthetic'}
         before = dict(self.data[credentials])
         client = self.settings.select(DEFAULT_RECEIVER, profile=legacy)
         restarted = ReceiverSettings(self.tmp.name, load=self.settings.load, save=self.settings.save)
-        self.assertEqual(restarted.select(restarted.current()).folder, legacy)
+        self.assertEqual(restarted.select(restarted.current()).folder.resolve(), legacy.resolve())
         self.assertIn('Druid|Test-Realm', client.vault(client.characters_path))
         self.assertEqual(self.data[credentials], before)
         self.assertEqual(len(self.data), 2)
         other = self.settings.select('https://other.invalid')
         self.assertEqual(other.vault(other.characters_path), {})
-        self.assertEqual(self.settings.select(DEFAULT_RECEIVER).folder, legacy)
+        self.assertEqual(self.settings.select(DEFAULT_RECEIVER).folder.resolve(), legacy.resolve())
 
     def test_legacy_wrong_receiver_empty_or_account_conflict_cannot_change_selection(self):
         self.settings.select(DEFAULT_RECEIVER)
         before = dict(self.data)
-        legacy = Path(self.tmp.name) / 'legacy'
+        legacy = (Path(self.tmp.name) / 'legacy').resolve()
         with self.assertRaises(WorkflowError):
             self.settings.select(DEFAULT_RECEIVER, profile=legacy)
         self.assertEqual(self.data, before)
@@ -96,7 +96,7 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(self.data[self.settings.path], before[self.settings.path])
 
     def test_deleted_pinned_profile_does_not_silently_create_new_credentials(self):
-        legacy = Path(self.tmp.name) / 'legacy'
+        legacy = (Path(self.tmp.name) / 'legacy').resolve()
         self.data[legacy / 'oauth_characters.dpapi'] = {'_endpoint': DEFAULT_RECEIVER, 'Druid|Test-Realm': 'synthetic'}
         self.settings.select(DEFAULT_RECEIVER, profile=legacy)
         del self.data[legacy / 'oauth_characters.dpapi']
@@ -108,7 +108,7 @@ class ReceiverTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'win32', 'Native Windows DPAPI required')
     def test_native_dpapi_profile_restart_and_receiver_switch(self):
         from credential_vault import save_vault, load_vault
-        legacy = Path(self.tmp.name) / 'native-legacy'
+        legacy = (Path(self.tmp.name) / 'native-legacy').resolve()
         path = legacy / 'oauth_characters.dpapi'
         save_vault(path, {'_endpoint': DEFAULT_RECEIVER, 'Druid|Test-Realm': 'synthetic-only'})
         original = path.read_bytes()
@@ -118,6 +118,6 @@ class ReceiverTests(unittest.TestCase):
         settings.select(DEFAULT_RECEIVER)
         restarted = ReceiverSettings(self.tmp.name)
         client = restarted.select(restarted.current())
-        self.assertEqual(client.folder, legacy)
+        self.assertEqual(client.folder.resolve(), legacy.resolve())
         self.assertIn('Druid|Test-Realm', load_vault(client.characters_path))
         self.assertEqual(path.read_bytes(), original)

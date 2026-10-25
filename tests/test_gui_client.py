@@ -391,7 +391,11 @@ class GuiTests(unittest.TestCase):
             window = g.TrackerWindow(root)
         root.deiconify()
         root.update()
-        self.assertEqual(root.geometry().split('+')[0], '1100x720')
+        width, height = (int(value) for value in root.geometry().split('+')[0].split('x'))
+        # Windows runners may cap the requested width to their desktop work area.
+        self.assertGreaterEqual(width, 800)
+        self.assertLessEqual(width, 1100)
+        self.assertEqual(height, 720)
         self.assertEqual(window.api.get(), g.DEFAULT_RECEIVER)
         self.assertEqual(window.saved_file.get(), '')
         self.assertEqual(window.table.get_children(), ())

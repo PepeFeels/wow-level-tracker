@@ -46,6 +46,27 @@ class ClientBoundaryTests(unittest.TestCase):
             with self.assertRaises(w.WorkflowError):self.client.login()
         browser.assert_called_once()
 
+class VisibilityClientTests(unittest.TestCase):
+    def test_status_requires_strict_boolean_and_authenticated_session(self):
+        sender = Mock()
+        client = w.Client('https://receiver.invalid', 'synthetic-unused', sender=sender)
+        with patch.object(client, 'session', return_value={'token': 'synthetic'}):
+            for value in (True, False):
+                sender.return_value = (200, {'status': 'visibility_status', 'visible': value})
+                self.assertIs(client.visibility_status('A', 'Realm'), value)
+            for value in (None, 0, 1, 'true', []):
+                sender.return_value = (200, {'status': 'visibility_status', 'visible': value})
+                with self.assertRaises(w.WorkflowError):
+                    client.visibility_status('A', 'Realm')
+            sender.return_value = (404, {'status': 'not_found'})
+            with self.assertRaises(w.WorkflowError):
+                client.visibility_status('A', 'Realm')
+        sender.reset_mock()
+        with patch.object(client, 'session', side_effect=w.WorkflowError('expired')):
+            with self.assertRaises(w.WorkflowError):
+                client.visibility_status('A', 'Realm')
+        sender.assert_not_called()
+
 class VaultSafetyTests(unittest.TestCase):
     def test_existing_old_temporary_file_is_preserved(self):
         with tempfile.TemporaryDirectory() as folder:

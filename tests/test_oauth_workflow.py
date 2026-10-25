@@ -99,6 +99,100 @@ class WorkflowTests(unittest.TestCase):
         with e.database(self.path) as con:
             row=con.execute('SELECT level,claimed_by,is_public FROM characters').fetchone()
             self.assertEqual(tuple(row),(20,'123',0))
+    def test_visibility_status_is_owner_only_and_read_only(self):
+        session = self.login()
+        self.client.enroll(self.lua(), 'Druid', 'Realm')
+
+        def status(token, name='Druid'):
+            return self.service.post(
+                '/visibility/status',
+                {'name': name, 'realm': 'Realm'},
+                token
+            )
+
+        before = self.snapshot()
+        self.assertEqual(
+            status(session),
+            (200, {'status': 'visibility_status', 'visible': False})
+        )
+        self.assertEqual(self.snapshot(), before)
+
+        self.client.visibility('Druid', 'Realm', True)
+        before = self.snapshot()
+        self.assertEqual(
+            status(session),
+            (200, {'status': 'visibility_status', 'visible': True})
+        )
+        self.assertEqual(self.snapshot(), before)
+
+        for token, name in (
+            (None, 'Druid'),
+            ('invalid', 'Druid'),
+            (session, 'Unknown'),
+        ):
+            with self.assertRaises(o.Denied):
+                status(token, name)
+
+        self.assertEqual(self.snapshot(), before)
+
+    def test_visibility_status_rejects_another_owner(self):
+        session = self.login()
+        self.client.enroll(self.lua(), 'Druid', 'Realm')
+        before = self.snapshot()
+
+        other = o.Service(
+            self.path,
+            replace(self.config, allowed_discord_user_ids='999'),
+            self.provider,
+            membership=self.membership
+        )
+
+        with self.assertRaises(o.Denied):
+            other.post(
+                '/visibility/status',
+                {'name': 'Druid', 'realm': 'Realm'},
+                session
+            )
+
+        self.assertEqual(self.snapshot(), before)
+
+    def test_visibility_status_http_rejects_other_authenticated_owner(self):
+        first_session = self.login()
+        self.client.enroll(self.lua(), 'Druid', 'Realm')
+        self.client.visibility('Druid', 'Realm', True)
+
+        before = self.snapshot()
+
+        status, body = w.send(
+            self.base, '/visibility/status', first_session,
+            {'name': 'Druid', 'realm': 'Realm'}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {
+            'status': 'visibility_status',
+            'visible': True
+        })
+
+        # Switch the isolated test policy and create a separate login.
+        self.select_pilot('999')
+        self.client = w.Client(
+            self.base,
+            Path(self.tmp.name) / 'other-profile',
+            local=True,
+            load=lambda p: dict(self.storage.get(p, {})),
+            save=lambda p, d: self.storage.__setitem__(p, dict(d))
+        )
+        second_session = self.login('999')
+
+        status, body = w.send(
+            self.base, '/visibility/status', second_session,
+            {'name': 'Druid', 'realm': 'Realm'}
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(body['status'], 'not_owned')
+
+        self.assertEqual(self.snapshot(), before)
+
     def test_visibility_is_explicit_owner_bound_and_private_by_default(self):
         self.login();self.client.enroll(self.lua(),'Druid','Realm')
         with e.database(self.path) as con:

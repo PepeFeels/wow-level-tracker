@@ -57,6 +57,27 @@ class SavedVariablesTests(unittest.TestCase):
         parsed = characters_from_database(read_database(text))
         self.assertEqual(parsed, [dict(name='Druid', realm='Realm', **{'class':'DRUID'}, level=19)])
 
+    def test_synthetic_addon_contract_shape_with_class_tokens_unicode_and_timestamp(self):
+        # Hand-authored contract fixture only; never evidence of WoW serialization.
+        text = r'''GuildLevelTrackerDB = {
+            ["characters"] = {
+                ["Test-Realm-Druid"] = {
+                    ["name"] = "Druid", ["realm"] = "Test-Realm",
+                    ["class"] = "DRUID", ["level"] = 19,
+                    ["captured_at"] = "2026-10-25T12:00:00Z",
+                },
+                ["R\195\170alm-\195\137owyn"] = {
+                    ["name"] = "\195\137owyn", ["realm"] = "R\195\170alm",
+                    ["class"] = "HUNTER", ["level"] = 8,
+                },
+            },
+        }'''
+        parsed = characters_from_database(read_database(text))
+        self.assertEqual(parsed, [
+            {'name': 'Druid', 'realm': 'Test-Realm', 'class': 'DRUID', 'level': 19},
+            {'name': '\u00c9owyn', 'realm': 'R\u00eaalm', 'class': 'HUNTER', 'level': 8},
+        ])
+
     def test_executable_trailing_truncated_and_wrong_root_stop(self):
         for text in (document() + '; os.execute("never")', document()[:-1],
                      document().replace('GuildLevelTrackerDB', 'OtherDB'),

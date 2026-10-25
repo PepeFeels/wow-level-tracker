@@ -45,7 +45,7 @@ def main():
     if output.exists() or work.exists() or output.is_symlink() or work.is_symlink():
         raise ValueError('Refusing to overwrite any prior build; retain it and use a fresh workspace')
     output.mkdir(parents=True,exist_ok=False);work.mkdir(exist_ok=False)
-    patterns=['test_oauth_workflow.py','test_windows_beta.py','test_credential_vault.py',
+    patterns=['test_gui_client.py','test_preview_windows_gui.py','test_gui_preferences.py','test_windows_startup.py','test_sync_recovery.py','test_receiver_settings.py','test_oauth_workflow.py','test_windows_beta.py','test_credential_vault.py',
         'test_windows_dpapi_client_integration.py','test_install_selection.py',
         'test_savedvariables.py','test_level_client_candidate.py','test_e2e_code_claim.py','test_enrollment.py','test_discord_publisher.py']
     source_results=run_tests(patterns,work/'native-source-tests.log')

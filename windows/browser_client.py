@@ -68,6 +68,7 @@ class Client:
         self.sender,self.load,self.save=sender,load,save
         self.session_path=self.folder/'oauth_session.dpapi'
         self.characters_path=self.folder/'oauth_characters.dpapi'
+        self.synced_records={}
     def vault(self,path):
         try:data=self.load(path)
         except (OSError,ValueError,RuntimeError):raise WorkflowError('Cannot read encrypted profile') from None
@@ -128,7 +129,7 @@ class Client:
                 time.sleep(interval);continue
             if (status!=200 or body.get('status')!='authenticated' or body.get('login_id')!=login
                     or not secure_text(body.get('session_token')) or type(body.get('expires_in')) is not int
-                    or not 1<=body['expires_in']<=900 or not isinstance(body.get('discord_user_id'),str)
+                    or not 1<=body['expires_in']<=86400 or not isinstance(body.get('discord_user_id'),str)
                     or not body['discord_user_id'].isdecimal()):
                 raise WorkflowError('Login denied or expired')
             chars=self.vault(self.characters_path)
@@ -157,7 +158,7 @@ class Client:
         body=self.request('/enroll',session['token'],{'name':name,'realm':realm},'claimed')
         self.store_token(body,session,name,realm)  # Persist first; no update on storage failure.
         return self.request('/character',body['client_token'],record,'saved')
-    def sync(self,text):
+    def sync(self,text,*,skip_unchanged=False):
         records=self.records(text)
         chars=self.vault(self.characters_path)
         counts={'sent':0,'skipped':0,'failed':0}
@@ -165,8 +166,13 @@ class Client:
             token=chars.get(record['name']+'|'+record['realm'])
             if not token:counts['skipped']+=1;continue
             if not secure_text(token):raise WorkflowError('Invalid stored credential')
+            key=record['name']+'|'+record['realm']
+            fingerprint=hashlib.sha256((token+json.dumps(record,sort_keys=True)).encode()).hexdigest()
+            if skip_unchanged and self.synced_records.get(key)==fingerprint:
+                counts['skipped']+=1;continue
             try:
                 self.request('/character',token,record,'saved');counts['sent']+=1
+                self.synced_records[key]=fingerprint
             except WorkflowError:counts['failed']+=1
         return counts
     def credential(self,name,realm,revoke=False):
@@ -189,6 +195,16 @@ class Client:
             {'name':name,'realm':realm,'visible':visible},'visibility_updated')
         if body.get('visible') is not visible:
             raise WorkflowError('Receiver returned an invalid visibility response')
+
+    def visibility_status(self,name,realm):
+        if not valid_text(name) or not valid_text(realm):
+            raise WorkflowError('Invalid character visibility request')
+        session=self.session()
+        body=self.request('/visibility/status',session['token'],
+            {'name':name,'realm':realm},'visibility_status')
+        if type(body.get('visible')) is not bool:
+            raise WorkflowError('Receiver returned an invalid visibility status')
+        return body['visible']
 
     def logout(self):
         data=self.vault(self.session_path)

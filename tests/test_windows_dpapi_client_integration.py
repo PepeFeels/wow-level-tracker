@@ -81,3 +81,20 @@ class WindowsDPAPIClientIntegration(unittest.TestCase):
                 '{"Character1|TestRealm":"SYNTHETIC"}', encoding="utf-8")
             with self.assertRaises(SystemExit):
                 client.load_tokens(path)
+
+
+@unittest.skipUnless(os.name == 'nt', 'Real DPAPI requires Windows')
+class ReceiverDPAPITests(unittest.TestCase):
+    def test_settings_and_json_cache_roundtrip_isolated(self):
+        from receiver_settings import ReceiverSettings, DEFAULT_RECEIVER
+        import credential_vault
+        with tempfile.TemporaryDirectory() as folder:
+            settings = ReceiverSettings(folder)
+            a = settings.select(DEFAULT_RECEIVER)
+            a.persist(a.characters_path, {'A|R': TOKEN, '_public': '["A|R"]'})
+            b = settings.select('https://other.invalid')
+            self.assertEqual(b.vault(b.characters_path), {})
+            self.assertEqual(ReceiverSettings(folder).current(), b.base)
+            a = settings.select(DEFAULT_RECEIVER)
+            self.assertEqual(a.vault(a.characters_path)['_public'], '["A|R"]')
+            self.assertNotIn(TOKEN.encode(), a.characters_path.read_bytes())

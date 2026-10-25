@@ -1,5 +1,11 @@
 # Windows candidate validation and remaining publication gates
 
+Current client changes and exact Windows/PROD commands are documented in
+[CLIENT-STEPS-1-4-VERIFICATION.md](CLIENT-STEPS-1-4-VERIFICATION.md).
+That document supersedes the historical console/no-autostart descriptions below.
+The current candidate uses a native GUI and optional per-user startup; actual
+Windows build and sign-in evidence are still required.
+
 Implementation status, not release approval. No candidate ZIP is produced while
 actual Windows, live OAuth configuration and addon target evidence are missing.
 

@@ -7,19 +7,21 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from savedvariables import (SavedVariablesError, read_database, characters_from_database,
+                            claims_from_database, read_file)
 from install_selection import resolve_from_environment
+from credential_vault import load_vault, save_vault
 
 MAX_TEXT = 80
 CONFIG_DIR = Path(os.environ.get(
     "WOW_LEVEL_TRACKER_CONFIG_DIR",
     str(Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "WoWLevelTracker"),
 ))
-TOKEN_PATH = Path(os.environ.get("WOW_LEVEL_TRACKER_TOKEN_PATH", str(CONFIG_DIR / "client_tokens.json")))
+TOKEN_PATH = Path(os.environ.get("WOW_LEVEL_TRACKER_TOKEN_PATH", str(CONFIG_DIR / "client_tokens.dpapi")))
 
 
 def api_base() -> str:
@@ -35,52 +37,20 @@ def api_base() -> str:
     return value
 
 
-def string_field(block: str, name: str) -> str | None:
-    match = re.search(
-        r'\["' + re.escape(name) + r'"\]\s*=\s*("(?:\\.|[^"\\])*")',
-        block,
-    )
-    if not match:
-        return None
-    try:
-        return json.loads(match.group(1))
-    except (ValueError, TypeError):
-        return None
-
-
 def parse_characters(text: str) -> list[dict]:
-    """Extract complete flat character entries from WoW's SavedVariables."""
-    found = {}
-    for block in re.findall(r'\["[^"]+"\]\s*=\s*\{([^{}]*)\}', text, re.DOTALL):
-        fields = {}
-        for name in ("name", "realm", "class"):
-            fields[name] = string_field(block, name)
-        level_match = re.search(r'\["level"\]\s*=\s*(\d+)', block)
-        if level_match:
-            fields["level"] = int(level_match.group(1))
-        if (
-            all(isinstance(fields.get(k), str) and 1 <= len(fields[k]) <= MAX_TEXT
-                for k in ("name", "realm", "class"))
-            and isinstance(fields.get("level"), int)
-            and 1 <= fields["level"] <= 60
-        ):
-            found.setdefault(token_key(fields["name"], fields["realm"]), fields)
-    return list(found.values())
+    """Compatibility helper: invalid or ambiguous input returns no characters."""
+    try:
+        return characters_from_database(read_database(text))
+    except (SavedVariablesError, UnicodeError, ValueError):
+        return []
 
 
 def parse_claims(text: str) -> list[dict]:
-    """Parse flat claim entries; do not display their code values."""
-    claims = []
-    pattern = r'\["([^"]+)"\]\s*=\s*\{([^{}]*\["code"\][^{}]*)\}'
-    for match in re.finditer(pattern, text, re.DOTALL):
-        key, block = match.groups()
-        code = string_field(block, "code")
-        if not code or "-" not in key:
-            continue
-        realm, name = key.rsplit("-", 1)
-        if name and realm:
-            claims.append({"code": code, "name": name, "realm": realm})
-    return claims
+    """Legacy test protocol only; invalid input returns no claims."""
+    try:
+        return claims_from_database(read_database(text))
+    except (SavedVariablesError, UnicodeError, ValueError):
+        return []
 
 
 def token_key(name: str, realm: str) -> str:
@@ -88,29 +58,22 @@ def token_key(name: str, realm: str) -> str:
 
 
 def load_tokens(path: Path) -> dict[str, str]:
-    if not path.exists():
-        return {}
+    """Load only encrypted per-character credentials; never silently migrate plaintext."""
+    legacy = path.with_name("client_tokens.json")
+    if legacy.exists():
+        raise SystemExit("Legacy plaintext token file detected. Stop and migrate securely before use.")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise SystemExit("Cannot read individual tokens. No requests sent.") from exc
-    if not isinstance(data, dict) or any(
-        not isinstance(k, str) or not isinstance(v, str)
-        for k, v in data.items()
-    ):
-        raise SystemExit("Individual token file format invalid. No requests sent.")
-    return data
+        return load_vault(path)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise SystemExit("Cannot load encrypted tokens. No requests sent.") from exc
 
 
 def save_tokens(path: Path, tokens: dict[str, str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(tokens, ensure_ascii=False, indent=2), encoding="utf-8")
+    """Persist encrypted tokens using Windows user-scoped DPAPI."""
     try:
-        os.chmod(temporary, 0o600)
-    except OSError:
-        pass
-    temporary.replace(path)
+        save_vault(path, tokens)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise SystemExit("Cannot securely save tokens. Stop; do not continue.") from exc
 
 
 def post_json(base: str, route: str, token: str | None, payload: dict) -> tuple[int, dict]:
@@ -123,12 +86,16 @@ def post_json(base: str, route: str, token: str | None, payload: dict) -> tuple[
         headers=headers,
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=8) as response:
-        try:
-            body = json.loads(response.read().decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            body = {}
-        return response.status, body if isinstance(body, dict) else {}
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            try:
+                body = json.loads(response.read().decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                body = {}
+            return response.status, body if isinstance(body, dict) else {}
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise
 
 
 def process(
@@ -139,14 +106,20 @@ def process(
     sender=post_json,
 ) -> dict[str, int]:
     """Claims use one-time codes; updates use bound per-character tokens."""
-    characters = parse_characters(text)
+    # Validate the entire document, including legacy claims, before any request.
+    try:
+        db = read_database(text)
+        characters = characters_from_database(db)
+        claims = claims_from_database(db)
+    except (SavedVariablesError, UnicodeError, ValueError) as exc:
+        raise SystemExit("Invalid or ambiguous SavedVariables. No requests sent.") from exc
     by_key = {token_key(c["name"], c["realm"]): c for c in characters}
     if not characters:
         raise SystemExit("No complete character records. No requests sent.")
 
     metrics = {"characters": len(characters), "claimed": 0, "sent": 0,
                "skipped": 0, "failed": 0}
-    for claim in parse_claims(text):
+    for claim in claims:
         key = token_key(claim["name"], claim["realm"])
         character = by_key.get(key)
         if character is None or tokens.get(key):
@@ -159,8 +132,9 @@ def process(
                 metrics["failed"] += 1
                 continue
             # Save first, then proceed with level update.
+            updated_tokens = {**tokens, key: new_token}
+            save_tokens(token_path, updated_tokens)
             tokens[key] = new_token
-            save_tokens(token_path, tokens)
             metrics["claimed"] += 1
         except (OSError, urllib.error.URLError, ValueError):
             metrics["failed"] += 1
@@ -186,10 +160,13 @@ def main() -> None:
     # Confirm path and configuration before any request.
     selected = resolve_from_environment()
     endpoint = api_base()
-    data = selected.read_text(encoding="utf-8-sig")
+    try:
+        data = read_file(selected)
+    except (OSError, SavedVariablesError) as exc:
+        raise SystemExit("Cannot read bounded SavedVariables. No requests sent.") from exc
     tokens = load_tokens(TOKEN_PATH)
     results = process(data, tokens=tokens, endpoint=endpoint, token_path=TOKEN_PATH)
-    print("Selected SavedVariables file:", selected)
+    print("SavedVariables file selected.")
     print("Result counts (no tokens or claim codes):", results)
     if results["failed"]:
         raise SystemExit(1)

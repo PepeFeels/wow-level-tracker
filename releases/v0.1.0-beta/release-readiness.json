@@ -1,0 +1,46 @@
+{
+  "tag": "v0.1.0-beta",
+  "gates": {
+    "addon_target_evidence": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "lua_regressions": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "browser_auth": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "enrollment_updates": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "auth_recovery_privacy": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "windows_runtime": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "windows_build": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "content_privacy_review": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "end_to_end": {
+      "status": "blocked",
+      "evidence": ""
+    },
+    "synthetic_tests": {
+      "status": "blocked",
+      "evidence": ""
+    }
+  },
+  "reviewed_input_sha256": {}
+}

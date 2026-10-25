@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "purpose": "offline_ui_preview_only",
+  "receiver": {
+    "default_url": "https://nololinux-server.tailccff07.ts.net:8443",
+    "address_visible_by_default": false,
+    "change_button": "Edit private receiver"
+  },
+  "savedvariables": {
+    "first_launch_path": "",
+    "preview_selected_path": "C:\\WoW-LevelTracker-Test\\GuildLevelTracker.lua",
+    "help_text": "Usually: World of Warcraft\\_classic_era_\\WTF\\Account\\<ACCOUNT>\\SavedVariables\\GuildLevelTracker.lua. Your installation and account folders may differ.",
+    "persist_selected_path_per_windows_user": true,
+    "missing_file_behavior": "show_error_and_let_user_choose_again_without_autoselection"
+  },
+  "account": {
+    "display_state": "signed_in_demo",
+    "discord_user_id": "SYNTHETIC_DEMO_USER",
+    "member_count": null,
+    "member_count_explanation": "Do not display a fabricated global membership count"
+  },
+  "characters": [
+    {
+      "name": "Character1",
+      "realm": "TestRealm",
+      "class": "DRUID",
+      "level": 13,
+      "enrolled": true,
+      "visibility": "Shown",
+      "selected": true,
+      "portrait_style": "night_elf_druid_illustrative",
+      "class_icon": "druid"
+    },
+    {
+      "name": "Character2",
+      "realm": "TestRealm",
+      "class": "WARRIOR",
+      "level": 25,
+      "enrolled": false,
+      "visibility": "Unavailable",
+      "selected": false,
+      "portrait_style": "generic_warrior_illustrative",
+      "class_icon": "warrior",
+      "visibility_explanation": "Not enrolled; do not pretend server returned Hidden"
+    }
+  ],
+  "character_count": 2,
+  "actions": [
+    "Enroll selected",
+    "Sync enrolled",
+    "Show / hide in guild overview",
+    "Rotate token",
+    "Revoke token",
+    "Log out"
+  ],
+  "auto_sync": false,
+  "preview_status": "Offline UI preview - synthetic data; no network or credentials",
+  "visibility_states_to_demonstrate": [
+    "Shown",
+    "Hidden",
+    "Unavailable"
+  ],
+  "states_to_demonstrate": [
+    "first_launch_empty_savedvariables",
+    "selected_file_persisted",
+    "missing_file_error",
+    "signed_out",
+    "signed_in",
+    "busy",
+    "receiver_expanded_inline"
+  ]
+}

@@ -6,8 +6,7 @@ Never migrate a live database with this module.
 from __future__ import annotations
 
 import hashlib
-import hmac
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import os
 import threading
@@ -40,11 +39,26 @@ def _db(path: Path):
         connection.close()
 
 
+def _require_legacy_schema(path: Path):
+    """Never run legacy writers against the isolated versioned enrollment schema."""
+    path = Path(path)
+    if not path.exists():
+        return
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+        if con.execute("""
+            SELECT 1 FROM sqlite_master WHERE type='table' AND name IN
+            ('tracker_enrollment_schema','enrollment_authorizations','character_registrations')
+        """).fetchone():
+            raise ValueError("Versioned enrollment DB requires its separate enrollment API")
+
+
 def init_test_db(path: Path) -> None:
     """For disposable test databases only, not for production migration."""
+    _require_legacy_schema(path)
     with _db(path) as con:
         con.executescript("""
         CREATE TABLE IF NOT EXISTS characters (
+          character_id TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(12)))),
           name TEXT NOT NULL,
           realm TEXT NOT NULL,
           class_name TEXT,
@@ -77,6 +91,7 @@ def create_handler(db_path: Path):
     """Create a standard-library HTTP handler bound only to a chosen test DB."""
     if not db_path.is_file():
         raise FileNotFoundError("Explicit test DB must already exist.")
+    _require_legacy_schema(db_path)
 
     # In-process defense in depth for the localhost test receiver only.
     # Public ingress needs durable, identity-aware and proxy-level rate limiting.
@@ -164,9 +179,7 @@ def create_handler(db_path: Path):
                     "SELECT claimed_by FROM characters WHERE name=? AND realm=?",
                     (name, realm)
                 ).fetchone()
-                if character is None:
-                    return self.reply(404, {"status": "unknown_character"})
-                if character["claimed_by"] not in (None, code_row["discord_user_id"]):
+                if character is not None and character["claimed_by"] is not None:
                     return self.reply(403, {"status": "already_claimed"})
                 used = con.execute(
                     """UPDATE claim_codes SET used_at=CURRENT_TIMESTAMP,
@@ -176,10 +189,16 @@ def create_handler(db_path: Path):
                 )
                 if used.rowcount != 1:
                     return self.reply(403, {"status": "invalid_claim"})
-                con.execute(
-                    "UPDATE characters SET claimed_by=? WHERE name=? AND realm=?",
-                    (code_row["discord_user_id"], name, realm)
-                )
+                if character is None:
+                    con.execute(
+                        "INSERT INTO characters(name,realm,claimed_by) VALUES (?,?,?)",
+                        (name, realm, code_row["discord_user_id"])
+                    )
+                else:
+                    con.execute(
+                        "UPDATE characters SET claimed_by=? WHERE name=? AND realm=? AND claimed_by IS NULL",
+                        (code_row["discord_user_id"], name, realm)
+                    )
                 con.execute(
                     """UPDATE client_tokens SET revoked_at=CURRENT_TIMESTAMP
                        WHERE character_name=? AND character_realm=?
@@ -213,8 +232,8 @@ def create_handler(db_path: Path):
                 ).fetchone()
                 if bound is None:
                     return self.reply(401, {"status": "unauthorized"})
-                if not (hmac.compare_digest(bound["character_name"], name) and
-                        hmac.compare_digest(bound["character_realm"], realm)):
+                if (bound["character_name"] != name or
+                        bound["character_realm"] != realm):
                     return self.reply(403, {"status": "wrong_character"})
                 updated = con.execute(
                     """UPDATE characters SET level=?, class_name=?,

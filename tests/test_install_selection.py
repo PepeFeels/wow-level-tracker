@@ -1,91 +1,91 @@
-"""All tests use fake installations and synthetic empty Lua files."""
+"""Path selection tests use fake installations and synthetic empty Lua files."""
+import os
 import sys
 import tempfile
 import unittest
-from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "windows"))
-from install_selection import SelectionError, resolve_lua_path, select_mode
-
-
-class TestModeSelection(unittest.TestCase):
-    def test_beta_last_day(self):
-        self.assertEqual(select_mode(date(2026, 11, 2)), "beta")
-
-    def test_transition_day_blocked(self):
-        with self.assertRaises(SelectionError):
-            select_mode(date(2026, 11, 3))
-
-    def test_forever_first_day(self):
-        self.assertEqual(select_mode(date(2026, 11, 4)), "forever")
-
-    def test_manual_override(self):
-        self.assertEqual(select_mode(date(2026, 11, 3), "beta"), "beta")
-        self.assertEqual(select_mode(date(2026, 10, 22), "forever"), "forever")
-
-    def test_invalid_override(self):
-        with self.assertRaises(SelectionError):
-            select_mode(date(2026, 11, 2), "latest")
+from install_selection import (  # noqa: E402
+    DEFAULT_WOW_ROOT,
+    SelectionError,
+    expected_savedvariables_example,
+    resolve_from_environment,
+    resolve_lua_path,
+)
 
 
 class TestSavedVariablesPaths(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
-        self.beta = self._make("_classic_beta_", "137951462#1")
-        self.forever = self._make("_forever_", "137951462#2")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "_forever_"
+        self.first = self._make("account-one")
 
-    def tearDown(self):
-        self.temp.cleanup()
-
-    def _make(self, install, account):
-        folder = self.root / install / "WTF" / "Account" / account / "SavedVariables"
+    def _make(self, account):
+        folder = self.root / "WTF" / "Account" / account / "SavedVariables"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / "GuildLevelTracker.lua"
         path.write_text("-- synthetic placeholder only\n", encoding="utf-8")
         return path
 
-    def test_beta_and_forever_account_folders(self):
+    def test_default_root_is_permanently_forever_install(self):
         self.assertEqual(
-            resolve_lua_path(wow_root=self.root, today=date(2026, 11, 2)),
-            self.beta,
-        )
-        self.assertEqual(
-            resolve_lua_path(wow_root=self.root, today=date(2026, 11, 4)),
-            self.forever,
+            DEFAULT_WOW_ROOT,
+            Path(r"C:\Program Files (x86)\World of Warcraft\_forever_"),
         )
 
-    def test_transition_day_no_automatic_selection(self):
-        with self.assertRaises(SelectionError):
-            resolve_lua_path(wow_root=self.root, today=date(2026, 11, 3))
+    def test_searches_account_savedvariables_under_forever_root(self):
+        self.assertEqual(resolve_lua_path(wow_root=self.root), self.first)
 
-    def test_manual_forever_override(self):
+    def test_custom_installation_root_is_supported(self):
+        self.assertEqual(resolve_lua_path(wow_root=self.root), self.first)
+
+    def test_multiple_accounts_are_rejected_with_explicit_selection_advice(self):
+        self._make("account-two")
+        with self.assertRaisesRegex(SelectionError, "Found 2") as caught:
+            resolve_lua_path(wow_root=self.root)
+        self.assertIn("WOW_LEVEL_TRACKER_LUA_PATH", str(caught.exception))
+
+    def test_missing_file_reports_expected_path_and_manual_options(self):
+        missing_root = Path(self.temp.name) / "empty-forever"
+        with self.assertRaises(SelectionError) as caught:
+            resolve_lua_path(wow_root=missing_root)
+        message = str(caught.exception)
+        self.assertIn("WTF", message)
+        self.assertIn("<account name>", message)
+        self.assertIn(str(expected_savedvariables_example(missing_root)), message)
+        self.assertIn("WOW_LEVEL_TRACKER_WOW_ROOT", message)
+        self.assertIn("WOW_LEVEL_TRACKER_LUA_PATH", message)
+
+    def test_explicit_file_wins_and_other_installation_roots_work(self):
+        manual = Path(self.temp.name) / "separate-install" / "GuildLevelTracker.lua"
+        manual.parent.mkdir()
+        manual.write_text("-- exact synthetic file\n", encoding="utf-8")
         self.assertEqual(
-            resolve_lua_path(
-                wow_root=self.root, today=date(2026, 10, 22), mode="forever"
-            ),
-            self.forever,
+            resolve_lua_path(wow_root=Path("unused"), explicit_path=manual), manual
         )
 
-    def test_explicit_path_wins(self):
-        self.assertEqual(
-            resolve_lua_path(
-                wow_root=self.root, today=date(2026, 11, 3),
-                explicit_path=self.beta,
-            ),
-            self.beta,
-        )
+    def test_missing_explicit_file_is_an_actionable_error(self):
+        missing = Path(self.temp.name) / "missing.lua"
+        with self.assertRaisesRegex(SelectionError, "Explicit SavedVariables file not found"):
+            resolve_lua_path(wow_root=self.root, explicit_path=missing)
 
-    def test_multiple_accounts_rejected(self):
-        self._make("_classic_beta_", "another-account")
-        with self.assertRaisesRegex(SelectionError, "Found 2"):
-            resolve_lua_path(wow_root=self.root, today=date(2026, 11, 2))
+    def test_environment_supports_custom_root_and_exact_file(self):
+        with patch.dict(os.environ, {
+            "WOW_LEVEL_TRACKER_WOW_ROOT": str(self.root),
+            "WOW_LEVEL_TRACKER_LUA_PATH": "",
+        }, clear=False):
+            self.assertEqual(resolve_from_environment(), self.first)
 
-    def test_missing_file_rejected(self):
-        self.beta.unlink()
-        with self.assertRaises(SelectionError):
-            resolve_lua_path(wow_root=self.root, today=date(2026, 11, 2))
+        manual = Path(self.temp.name) / "manual.lua"
+        manual.write_text("-- exact synthetic file\n", encoding="utf-8")
+        with patch.dict(os.environ, {
+            "WOW_LEVEL_TRACKER_WOW_ROOT": str(Path(self.temp.name) / "wrong-root"),
+            "WOW_LEVEL_TRACKER_LUA_PATH": str(manual),
+        }, clear=False):
+            self.assertEqual(resolve_from_environment(), manual)
 
 
 if __name__ == "__main__":

@@ -1,207 +1,44 @@
 # WoW Forever Level Tracker
 
-**Se dina WoW Forever-karaktärer och följ guildens levling direkt i Discord.**
+A small World of Warcraft Forever addon and Windows companion for capturing a character snapshot, signing in with Discord, and synchronizing only enrolled characters to a private receiver.
 
-WoW Forever Level Tracker är ett verktyg för vår guild som samlar karaktärer, klasser och nivåer i en gemensam översikt. Varje spelare kan ha flera karaktärer knutna till sitt Discord-konto. Målet är att det ska vara enkelt att komma igång och att levelinformationen ska uppdateras utan att spelarna behöver skriva in sina nivåer manuellt.
+## What the product does
 
-> **README för den färdiga versionen.** Den här sidan beskriver det **planerade användarflödet när projektet är lanseringsklart**. Den betyder inte att installeraren, Discord-kopplingen eller automatisk uppdatering redan finns tillgänglig. Före release ska alla instruktioner testas mot den faktiska utgåvan och eventuella platshållare nedan ersättas.
+- The addon records character name, class token, and level in `GuildLevelTrackerDB` SavedVariables. It never contacts Discord or uploads game data.
+- The Windows app opens Discord in the default browser, stores login and character credentials with Windows DPAPI, and syncs only characters the signed-in Discord account enrolled. It supports up to five characters per account.
+- A server-side receiver verifies the Discord account and guild membership on each protected operation. Character ownership is bound to the Discord account that enrolled the name and realm.
+- Owners can opt each enrolled character into or out of a Discord level overview. Only character name, class, and level are published.
 
-## Innehåll
+`Character1`, `Character2`, and `Character3` in examples are placeholders, not live characters. This repository does not contain real Discord credentials. Do not publish either package until a real Discord app, controlled Windows OAuth, receiver deployment, and target-game compatibility have been verified.
 
-1. [Så fungerar det](#så-fungerar-det)
-2. [Vad behöver jag?](#vad-behöver-jag)
-3. [Installation – steg för steg](#installation--steg-för-steg)
-4. [Koppla dina karaktärer till Discord](#koppla-dina-karaktärer-till-discord)
-5. [Så uppdateras din level](#så-uppdateras-din-level)
-6. [Vanliga problem](#vanliga-problem)
-7. [Vanliga frågor](#vanliga-frågor)
-8. [Säkerhet och integritet](#säkerhet-och-integritet)
-9. [För utvecklare](#för-utvecklare)
+## Install the addon
 
-## Så fungerar det
+1. Download `WoWForeverLevelTracker-Addon-v0.1.0-beta.zip` and extract `GuildLevelTracker` to the Forever client's `Interface/AddOns/` directory. The result must be `.../Interface/AddOns/GuildLevelTracker/GuildLevelTracker.toc` and `Tracker.lua`.
+2. Start the game and enable the addon for the character.
+3. `/wlt status` reports capture and event status. Character data is saved by WoW when it writes SavedVariables (normally on logout/exit).
 
-Level Tracker är tänkt att visa en gemensam **Guild Levels-panel** i Discord:
+The correct Forever install path and Interface number have not yet been confirmed against a live client. The addon archive is install-shaped, but in-game compatibility remains unverified.
 
-- Dina karaktärer visas under ditt Discord-namn.
-- Varje karaktär visas med **namn, klass och level**.
-- Flera karaktärer kan tillhöra samma spelare.
-- En progressbar ger en snabb översikt över levelresan mot 60.
-- Guilden kan se hur många karaktärer och spelare som deltar.
-- Panelen visar när informationen senast uppdaterades.
+## Install and use the Windows app
 
-Designen är inspirerad av **World of Warcraft Classic**: mörkblå paneler, diskreta gulddetaljer och en lättläst tabell.
+1. Extract `WoWForeverLevelTracker-Windows-v0.1.0-beta.zip` to a user-writable folder and run `WoWForeverLevelTracker.exe` as the normal Windows user.
+2. Enter the private HTTPS receiver address supplied by the server operator; there is no public default.
+3. Choose the Forever `GuildLevelTracker.lua` SavedVariables file and select **Sign in with Discord**. Complete the browser consent for the configured test application.
+4. Select one character and choose **Enroll selected**. Enrollment is self-declared name and realm, not proof of in-game ownership. Repeat for no more than five characters.
+5. Choose **Sync enrolled** or enable automatic sync. The app watches the selected SavedVariables file for changes; WoW may not write a new snapshot until logout/exit.
+6. **Show / hide in guild overview** is explicit per-character consent. Hidden is the default.
 
-| Spelare | Karaktär | Klass | Level |
-|---|---|---|---:|
-| User1 | Character1 | Druid | 21 |
-| User1 | Character2 | Hunter | 12 |
-| User2 | Character3 | Priest | 28 |
-| User3 | Character4 | Warrior | 34 |
-| User3 | Character5 | Rogue | 18 |
+The app retains separate DPAPI-encrypted login and character-token files under `%LOCALAPPDATA%\WoWLevelTracker`. **Log out** clears the Discord receiver session but does not revoke character credentials. Use **Revoke token** for each character before removing the profile. Rotation recovers a lost local token while retaining the same account ownership.
 
-*Tabellen är exempeldata och visar inga verkliga medlemmars aktuella nivåer.*
+### Update and uninstall
 
-**Designreferens:** [Guild Levels – godkänd designmall](docs/GUILD-LEVELS-DESIGN.md)
+- Update by closing the app and extracting the new ZIP over the app folder. Keep the `%LOCALAPPDATA%\WoWLevelTracker` profile; it contains the encrypted credentials.
+- To uninstall, revoke each enrolled character token while signed in, log out, close the app, remove the extracted app folder, then remove the addon folder from `Interface/AddOns` if desired. Remove the local profile only after revocation is confirmed. Server-side registrations remain reserved and are not deleted by uninstall.
 
-## Vad behöver jag?
+## Server operator
 
-För den planerade Windows-versionen:
+See [docs/SERVER-INSTALL.md](docs/SERVER-INSTALL.md) for the isolated receiver, private HTTPS ingress, secrets, Discord webhook overview, logs, restart and rollback. Do not point the pilot at a production/staging database or service.
 
-- En Windows-dator där du spelar World of Warcraft / WoW Forever.
-- En fungerande installation av den spelversion som stöds av den aktuella Level Tracker-utgåvan.
-- Ett Discord-konto och medlemskap i guildens Discord-server.
-- En internetanslutning för att rapportera uppdateringar.
-- Level Tracker-klienten från projektets officiella GitHub-release.
+## Current release status
 
-**Vid release:** Den exakta listan över stödda Windows-versioner, installationer och eventuella krav på WoW-addon ska bekräftas här.
-
-## Installation – steg för steg
-
-### 1. Ladda ner Level Tracker
-
-Öppna den officiella sidan:
-
-**[WoW Forever Level Tracker – Releases](https://github.com/PepeFeels/wow-level-tracker/releases)**
-
-Välj den senaste **stabila** versionen och ladda ner Windows-paketet som anges i releaseinformationen.
-
-> Ladda inte ner en slumpmässig ZIP-fil från någon annan webbplats eller ett privat Discord-meddelande. Använd den officiella releasen.
-
-### 2. Installera programmet
-
-Öppna den nedladdade filen och följ installationsanvisningarna för just den versionen.
-
-**Innan publicering behöver vi ange exakt filnamn, installationssteg och hur Windows säkerhetsvarningar ska hanteras.** Dessa detaljer ska komma från den verkliga byggda och testade Windows-versionen – inte från ett antagande om att det finns en `.exe` eller installerare.
-
-### 3. Kontrollera din WoW-installation
-
-Level Tracker måste hitta rätt WoW-installation och karaktärsdata.
-
-När klienten är klar ska den antingen hitta installationen automatiskt eller erbjuda ett tydligt sätt att välja rätt mapp. Om flera WoW-installationer eller konton finns ska användaren välja rätt i stället för att programmet gissar.
-
-WoW:s SavedVariables finns normalt under spelets `WTF/Account/.../SavedVariables`. Vilken katalog som gäller kan bero på spelversion och installation. **Flytta eller ändra inte SavedVariables-filer manuellt** om det inte uttryckligen står i den färdiga installationsguiden.
-
-### 4. Koppla Discord-kontot
-
-Följ kopplingsflödet som meddelas i guildens Discord-server när den färdiga versionen släpps.
-
-Kopplingen ska se till att **rätt spelare äger rätt karaktärer**. Följ instruktionerna i klienten eller guildens officiella kanal och håll eventuella engångskoder och tokens privata.
-
-**Före lansering:** Skriv här det exakta, verifierade Discord-kommandot eller länken och vad spelaren faktiskt ska trycka på. Inget kommando är fastställt i denna README.
-
-### 5. Kontrollera att det fungerar
-
-1. Starta WoW och logga in på en karaktär.
-2. Utför den uppdateringsåtgärd som anges i den färdiga klientens instruktioner (om det behövs).
-3. Kontrollera att rätt **karaktär, klass och level** syns under ditt namn i guildens Level Tracker-kanal.
-4. Om karaktären saknas, följ felsökningen nedan.
-
-## Koppla dina karaktärer till Discord
-
-Målet är att du ska kunna samla en eller flera karaktärer under samma användare.
-
-Exempel:
-
-```text
-User1
-  Character1 · Druid  · Level 21
-  Character2 · Hunter · Level 12
-```
-
-En karaktär får bara kopplas till rätt ägare. Kopplingen får inte göras enbart genom att skriva någon annans namn. Vid byte av konto, ominstallation eller förlorad koppling ska det finnas ett säkert återställningsflöde.
-
-## Så uppdateras din level
-
-När integrationen är färdig ska klienten läsa den levelinformation som spelet eller det godkända tillägget sparar lokalt och rapportera den via projektets mottagare. Discord-panelen uppdateras därefter med de nya nivåerna.
-
-Hur snabbt en uppdatering syns beror på hur spelet sparar data, hur klienten körs och hur ofta servern uppdaterar panelen. **Något exakt liveintervall utlovas inte här**; detta dokumenteras först efter verifierade tester.
-
-Progressfältet i designmallen anger ungefär **level / 60**, inte procent av aktuell XP mot nästa level.
-
-## Vanliga problem
-
-<details>
-<summary>Min karaktär syns inte i Discord</summary>
-
-Kontrollera att du har kopplat rätt Discord-konto och karaktär. Starta WoW och kontrollera att den aktuella klientversionen stöder din installation. Se även efter felmeddelanden i klienten. Kontakta en guildadministratör om problemet kvarstår.
-</details>
-
-<details>
-<summary>Programmet hittar inte World of Warcraft</summary>
-
-Kontrollera var spelet är installerat och att rätt spelversion är vald. Om du har flera WoW-installationer eller konton ska du använda den färdiga klientens funktion för manuellt val, när den finns.
-</details>
-
-<details>
-<summary>Min level är gammal</summary>
-
-Kontrollera att klienten körs och att den senaste spelinformationen har sparats enligt instruktionerna för din version. Ge sedan servern tid att behandla uppdateringen. Hur ofta detta sker anges i den slutliga releaseguiden.
-</details>
-
-<details>
-<summary>Jag har flera karaktärer</summary>
-
-De ska kunna visas under samma Discord-användare, förutsatt att varje karaktär är korrekt registrerad och kopplad. Upprepa det officiella kopplingsflödet för ytterligare karaktärer om det krävs.
-</details>
-
-<details>
-<summary>Jag har bytt dator eller installerat om Windows</summary>
-
-Följ den verifierade återanslutningsprocessen för den slutliga versionen. Dela inte gamla tokens, kopplingskoder eller privata konfigurationsfiler med någon annan.
-</details>
-
-## Vanliga frågor
-
-**Behöver jag hålla Discord öppet?**  
-Det slutliga svaret beror på hur kopplingen och bakgrundsuppdateringen implementeras. Discord-kontot behövs för ägarskap och för att se guildpanelen.
-
-**Behöver jag uppdatera min level manuellt?**  
-Målet är automatisk rapportering från klienten. Exakt utlösning och intervall fastställs i releaseinformationen.
-
-**Kan jag ha flera karaktärer?**  
-Ja, designen och den planerade användarmodellen stödjer flera karaktärer per spelare.
-
-**Fungerar detta på Linux eller macOS?**  
-Den planerade spelarklienten är för Windows. Stöd för andra system är inte bekräftat.
-
-**Kan alla se mina karaktärer?**  
-Karaktärer som visas i den gemensamma Discord-panelen kan ses av personer med åtkomst till den kanalen. Eventuella integritetsinställningar ska dokumenteras vid lansering.
-
-## Säkerhet och integritet
-
-- Ladda bara ner från projektets officiella GitHub-release.
-- Dela aldrig privata tokens, engångskoder eller lösenord i Discord.
-- Publicera inte `server.env`, `client_tokens.json`, SavedVariables eller privata loggfiler.
-- Skicka aldrig verkliga karaktärs- eller kontouppgifter till testmiljöer utan uttrycklig information och godkännande.
-- Rapportera buggar utan att bifoga hemliga uppgifter.
-
-Level Tracker är ett communityprojekt och är inte en officiell produkt från Blizzard Entertainment eller WoW Forever.
-
-## För utvecklare
-
-Repositoryt innehåller utvecklings- och testmoduler. De ska **inte** användas som en publik installerare:
-
-- `windows/install_selection.py` – säker validering av WoW-installationsväg.
-- `windows/check_installation.py` – skrivskyddad kontroll av vilken SavedVariables-fil som skulle väljas.
-- `windows/level_client_candidate.py` – Windows-kandidat för tokenmigrering, inte produktionssatt.
-- `receiver/isolated_receiver.py` – isolerad HTTP-testmottagare.
-- `tests/` – tester med syntetiska uppgifter.
-- `docs/DEPLOYMENT-SAFETY.md` – skyddsregler för deployment.
-
-**Utveckling och test är inte produktion.** Ändra inte den körande Ubuntu-mottagaren, Discord-boten, databasen eller Windows-installationer utan en separat, godkänd och testad driftsättning.
-
-### Att färdigställa innan README kan betraktas som publiceringsklar
-
-- [ ] Publicera en testad stabil Windows-release.
-- [ ] Bekräfta exakta systemkrav och filnamn.
-- [ ] Beskriv det verkliga installationsflödet med verifierade steg.
-- [ ] Dokumentera det exakta och säkra Discord-kopplingsflödet.
-- [ ] Fastställ hur och när karaktärsdata läses och rapporteras.
-- [ ] Dokumentera uppdateringsintervall och eventuell avinstallationsprocess.
-- [ ] Testa instruktionerna på en ren Windows-installation.
-- [ ] Ta bort detta förhandsmeddelande när ovanstående är uppfyllt.
-
----
-
-**Projekt:** [PepeFeels/wow-level-tracker](https://github.com/PepeFeels/wow-level-tracker)  
-**Designspecifikation:** [docs/GUILD-LEVELS-DESIGN.md](docs/GUILD-LEVELS-DESIGN.md)
+The source and synthetic tests implement the flow, but no real Discord OAuth or live Windows DPAPI/browser run has been performed here. The native Windows artifact must be built on Windows. WoW Forever Interface/API compatibility is unverified. These packages are local candidates until those checks pass and a release is explicitly approved.

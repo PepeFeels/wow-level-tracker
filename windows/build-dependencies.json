@@ -1,0 +1,58 @@
+{
+  "pyinstaller": {
+    "version": "6.22.3",
+    "metadata_url": "https://pypi.org/pypi/pyinstaller/6.22.3/json",
+    "wheel": "pyinstaller-6.22.3-py3-none-win_amd64.whl",
+    "sha256": "500bd58c7bf7e584a8435adccbd763a0b918d5c12b08d74ff50fd79b2915458b",
+    "url": "https://files.pythonhosted.org/packages/24/83/c5422204772a27aef643280fdc887b7ef55679989096b21dceb1b9625fc4/pyinstaller-6.22.3-py3-none-win_amd64.whl"
+  },
+  "pyinstaller-hooks-contrib": {
+    "version": "2026.9",
+    "metadata_url": "https://pypi.org/pypi/pyinstaller-hooks-contrib/2026.9/json",
+    "wheel": "pyinstaller_hooks_contrib-2026.9-py3-none-any.whl",
+    "sha256": "fb3e67dd64122561724c48ad0366ac9e8c16e638b63bf7d85de03bf3fdbf06c3",
+    "url": "https://files.pythonhosted.org/packages/93/fe/ded0e20de0580257d97dbabb4db7ab4d96ad8ade7d41149e66308057cf52/pyinstaller_hooks_contrib-2026.9-py3-none-any.whl"
+  },
+  "altgraph": {
+    "version": "0.17.4",
+    "metadata_url": "https://pypi.org/pypi/altgraph/0.17.4/json",
+    "wheel": "altgraph-0.17.4-py2.py3-none-any.whl",
+    "sha256": "642743b4750de17e655e6711601b077bc6598dbfa3ba5fa2b2a35ce12b508dff",
+    "url": "https://files.pythonhosted.org/packages/4d/3f/3bc3f1d83f6e4a7fcb834d3720544ca597590425be5ba9db032b2bf322a2/altgraph-0.17.4-py2.py3-none-any.whl"
+  },
+  "packaging": {
+    "version": "25.0",
+    "metadata_url": "https://pypi.org/pypi/packaging/25.0/json",
+    "wheel": "packaging-25.0-py3-none-any.whl",
+    "sha256": "29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484",
+    "url": "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl"
+  },
+  "pefile": {
+    "version": "2023.2.7",
+    "metadata_url": "https://pypi.org/pypi/pefile/2023.2.7/json",
+    "wheel": "pefile-2023.2.7-py3-none-any.whl",
+    "sha256": "da185cd2af68c08a6cd4481f7325ed600a88f6a813bad9dea07ab3ef73d8d8d6",
+    "url": "https://files.pythonhosted.org/packages/55/26/d0ad8b448476d0a1e8d3ea5622dc77b916db84c6aa3cb1e1c0965af948fc/pefile-2023.2.7-py3-none-any.whl"
+  },
+  "pywin32-ctypes": {
+    "version": "0.2.3",
+    "metadata_url": "https://pypi.org/pypi/pywin32-ctypes/0.2.3/json",
+    "wheel": "pywin32_ctypes-0.2.3-py3-none-any.whl",
+    "sha256": "8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8",
+    "url": "https://files.pythonhosted.org/packages/de/3d/8161f7711c017e01ac9f008dfddd9410dff3674334c233bde66e7ba65bbf/pywin32_ctypes-0.2.3-py3-none-any.whl"
+  },
+  "setuptools": {
+    "version": "80.9.0",
+    "metadata_url": "https://pypi.org/pypi/setuptools/80.9.0/json",
+    "wheel": "setuptools-80.9.0-py3-none-any.whl",
+    "sha256": "062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922",
+    "url": "https://files.pythonhosted.org/packages/a3/dc/17031897dae0efacfea57dfd3a82fdd2a2aeb58e0ff71b77b87e44edc772/setuptools-80.9.0-py3-none-any.whl"
+  },
+  "tzdata": {
+    "version": "2025.2",
+    "metadata_url": "https://pypi.org/pypi/tzdata/2025.2/json",
+    "wheel": "tzdata-2025.2-py2.py3-none-any.whl",
+    "sha256": "1a403fada01ff9221ca8044d701868fa132215d84beb92242d9acd2147f667a8",
+    "url": "https://files.pythonhosted.org/packages/5c/23/c7abc0ca0a1526a0774eca151daeb8de62ec457e77262b66b359c3c7679e/tzdata-2025.2-py2.py3-none-any.whl"
+  }
+}

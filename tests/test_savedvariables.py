@@ -78,6 +78,33 @@ class SavedVariablesTests(unittest.TestCase):
             {'name': '\u00c9owyn', 'realm': 'R\u00eaalm', 'class': 'HUNTER', 'level': 8},
         ])
 
+    def test_legacy_installed_addon_shape_uses_class_token_and_ignores_claim_section(self):
+        # Synthetic fixture mirrors the pre-Build-7 installed addon schema.
+        text = r'''GuildLevelTrackerDB = {
+            ["Test-Realm-Druid"] = {
+                ["name"] = "Druid", ["realm"] = "Test-Realm",
+                ["class"] = "Druid", ["classFile"] = "DRUID",
+                ["level"] = 19, ["updatedAt"] = "2026-10-21 20:13:56",
+            },
+            ["claim"] = { ["Test-Realm-Druid"] = {
+                ["code"] = "SYNTHETIC-CODE-ONLY", ["createdAt"] = "2026-10-21",
+            } },
+        }'''
+        parsed = characters_from_database(read_database(text))
+        self.assertEqual(parsed, [
+            {'name': 'Druid', 'realm': 'Test-Realm', 'class': 'DRUID', 'level': 19},
+        ])
+
+    def test_legacy_addon_shape_fails_closed_on_bad_character_records(self):
+        for record in (
+            '{name="Druid",realm="Realm",class="Druid",level=19.5}',
+            '{name="Druid",class="DRUID",level=19}',
+        ):
+            text = 'GuildLevelTrackerDB={ ["Realm-Druid"]=' + record + ' }'
+            with self.subTest(record=record):
+                with self.assertRaises(SavedVariablesError):
+                    characters_from_database(read_database(text))
+
     def test_executable_trailing_truncated_and_wrong_root_stop(self):
         for text in (document() + '; os.execute("never")', document()[:-1],
                      document().replace('GuildLevelTrackerDB', 'OtherDB'),

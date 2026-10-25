@@ -162,14 +162,26 @@ def valid_text(value, maximum=80):
 
 
 def characters_from_database(db):
-    table = db.get('characters')
-    if not isinstance(table, dict):
-        raise SavedVariablesError('Missing or malformed character table')
+    if 'characters' in db:
+        table = db['characters']
+        if not isinstance(table, dict):
+            raise SavedVariablesError('Missing or malformed character table')
+        legacy_shape = False
+    else:
+        # Older installed addon versions stored records directly beside the
+        # claim table. Read those records without interpreting claim material.
+        table = {key: value for key, value in db.items()
+                 if key not in ('claim', 'claims')}
+        legacy_shape = True
     records, seen = [], set()
     for key, record in table.items():
         if not valid_text(key, 161) or not isinstance(record, dict):
             raise SavedVariablesError('Malformed character record')
-        if not all(valid_text(record.get(k)) for k in ('name', 'realm', 'class')):
+        class_name = record.get('classFile') if legacy_shape else None
+        if class_name is None:
+            class_name = record.get('class')
+        if not all(valid_text(value) for value in
+                   (record.get('name'), record.get('realm'), class_name)):
             raise SavedVariablesError('Unsupported character text')
         if type(record.get('level')) is not int or not 1 <= record['level'] <= 60:
             raise SavedVariablesError('Unsupported character level')
@@ -177,7 +189,8 @@ def characters_from_database(db):
         if identity in seen:
             raise SavedVariablesError('Duplicate character identity; no requests sent')
         seen.add(identity)
-        records.append({k: record[k] for k in ('name', 'realm', 'class', 'level')})
+        records.append({'name': record['name'], 'realm': record['realm'],
+                        'class': class_name, 'level': record['level']})
     return records
 
 

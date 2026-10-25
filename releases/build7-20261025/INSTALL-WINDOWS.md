@@ -27,9 +27,13 @@
   user action.
 
 The client profile and credentials are stored per Windows user using DPAPI.
-Do not copy the profile to another Windows account or share it. Uninstalling the
-EXE does not remove the profile; use the client’s credential revocation and
-logout controls as appropriate before removing local data.
+Build 7 uses `%LOCALAPPDATA%\WoWLevelTracker\Build7`, separate from the older
+Build 6 profile. Install it under
+`%LOCALAPPDATA%\Programs\WoWForeverLevelTracker\Build7` to keep the executable
+separate as well. Its autostart registry value is Build 7-specific. Do not copy
+the profile to another Windows account or share it. Uninstalling the EXE does
+not remove the profile; use the client’s credential revocation and logout
+controls as appropriate before removing local data.
 
 ## Scope and verification
 

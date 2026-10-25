@@ -3,7 +3,7 @@
 This directory contains an **uninstalled test candidate**, not a replacement for the current Windows client.
 
 ## Behavior
-- Calls the tested install selector in `install_selection.py` to choose the beta or Forever SavedVariables path using Europe/Stockholm dates.
+- Calls the fixed WoW Forever selector in `install_selection.py`; its default root is the `_forever_` installation and it has no date-based switching.
 - Reads only local SavedVariables and per-character tokens. Does **not** read or require a server-wide API token.
 - Sends an unexpired single-use Discord claim code to `/claim` **without a bearer token**, if a matching character entry exists without a stored individual token.
 - Saves successful per-character client tokens into local `client_tokens.json`.

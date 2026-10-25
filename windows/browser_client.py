@@ -15,7 +15,7 @@ from urllib.parse import urlsplit, parse_qs
 import urllib.request, urllib.error
 import webbrowser
 from credential_vault import load_vault, save_vault
-from install_selection import resolve_from_environment
+from install_selection import SelectionError, resolve_from_environment
 from savedvariables import read_file, read_database, characters_from_database, valid_text
 
 class WorkflowError(Exception):pass
@@ -270,6 +270,8 @@ def main():
                 else:
                     result=client.sync(text);announce('Sync result: '+str(result))
                     if result['failed']:raise WorkflowError('Some updates failed; no automatic retry')
+    except SelectionError as error:
+        raise SystemExit(str(error)) from None
     except (WorkflowError,ValueError,OSError,RuntimeError):
         raise SystemExit('Operation failed. No automatic retry; retain backups and use login/rotation for recovery.') from None
     finally:lock.unlink()

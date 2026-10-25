@@ -1,19 +1,41 @@
-# Windows client path selection (test-only module)
+# Windows client SavedVariables selection — Build 7 candidate
 
-The isolated install_selection.py module selects a path only. It does not
-read game data, send HTTP requests, read credentials, or modify clients.
+The permanent default installation root is:
 
-- Through 2026-11-02, automatic mode picks _classic_beta_.
-- On 2026-11-03, automatic mode stops intentionally.
-- From 2026-11-04, automatic mode picks _forever_.
-- Dates are evaluated in Europe/Stockholm.
-- WOW_LEVEL_TRACKER_MODE=beta or forever overrides date for supervised testing.
-- WOW_LEVEL_TRACKER_LUA_PATH overrides the full file path.
-- WOW_LEVEL_TRACKER_WOW_ROOT overrides the World of Warcraft root folder.
-- If multiple SavedVariables files exist in the selected installation,
-  selection stops instead of guessing.
+```text
+C:\Program Files (x86)\World of Warcraft\_forever_
+```
 
-On Windows, Python may need the tzdata package for zoneinfo support.
-Tests inject dates and use synthetic files.
+The selector looks only under:
 
-Not yet connected to the live client. Integrate only after full migration tests.
+```text
+<WoW Forever root>\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua
+```
+
+The selected WoW Forever root can be overridden with
+`WOW_LEVEL_TRACKER_WOW_ROOT`. To choose an exact account file, set
+`WOW_LEVEL_TRACKER_LUA_PATH`. The exact-file override takes precedence over
+account discovery.
+
+If no file exists, the client reports the expected path and suggests checking
+that the addon has saved data after a clean logout. If more than one account
+file exists, selection stops rather than guessing; choose the intended file
+explicitly with `WOW_LEVEL_TRACKER_LUA_PATH`.
+The GUI's Browse dialog starts in the standard account directory when it
+exists, and users can browse to another installation or select an exact file.
+
+The selector only chooses a path. It does not read credentials, change game
+files, or send HTTP requests. The Build 7 candidate changes no authentication,
+credential, sync, or API behavior.
+
+Read-only preview from the candidate root:
+
+```powershell
+py windows/check_installation.py
+py windows/check_installation.py --wow-root 'D:\Games\World of Warcraft\_forever_'
+py windows/check_installation.py --lua-path 'D:\Games\World of Warcraft\_forever_\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua'
+```
+
+The alternate root must point to the WoW installation directory that contains
+`WTF`, normally its `_forever_` directory. The exact-file option can select a
+file from any installation or account without searching other accounts.

@@ -4,7 +4,7 @@
 
 1. Extract `WoWForeverLevelTracker-Windows-v0.1.0-beta.zip` to a folder writable by your Windows user.
 2. Run `WoWForeverLevelTracker.exe`. Do not run it as Administrator.
-3. Enter the private HTTPS receiver URL provided by your server operator and select your Forever `GuildLevelTracker.lua` SavedVariables file.
+3. Enter the private HTTPS receiver URL provided by your server operator and select the file under `World of Warcraft\_forever_\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua`. If you have multiple WoW accounts, select the intended account file explicitly; the selector does not choose among multiple matches.
 4. Choose **Sign in with Discord** and approve the requested Discord identity and guild-membership scopes in the browser.
 
 The app stores its profile in `%LOCALAPPDATA%\WoWLevelTracker` using Windows DPAPI, tied to the current Windows user. Do not copy that folder to another Windows account or share it.

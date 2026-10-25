@@ -45,8 +45,12 @@ class GuiTests(unittest.TestCase):
         window = self.window()
         window.saved_file = Mock()
         window.saved_file.get.return_value = '/missing/GuildLevelTracker.lua'
-        with self.assertRaisesRegex(g.workflow.WorkflowError, 'Use Choose'):
+        with self.assertRaisesRegex(g.workflow.WorkflowError, 'Use Browse') as caught:
             window._file_text()
+        self.assertIn(
+            r'World of Warcraft\_forever_\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua',
+            str(caught.exception),
+        )
 
     def test_choose_persists_before_switching_and_resets_visibility(self):
         window = self.window()
@@ -63,6 +67,25 @@ class GuiTests(unittest.TestCase):
         window.saved_file.set.assert_called_once_with('/new/GuildLevelTracker.lua')
         self.assertEqual(window.visibility, {})
         window.update_visibility.assert_called_once()
+
+    def test_browse_starts_at_forever_account_directory_for_custom_root(self):
+        window = self.window()
+        window.saved_file = Mock()
+        window.preferences = Mock()
+        window.preferences.select_file.return_value = '/new/GuildLevelTracker.lua'
+        window.refresh = Mock()
+        window.update_visibility = Mock()
+        window.visibility = {}
+        root = r'D:\Games\World of Warcraft\_forever_'
+        with patch.dict(g.os.environ, {'WOW_LEVEL_TRACKER_WOW_ROOT': root}), \
+             patch.object(g.Path, 'is_dir', return_value=True), \
+             patch.object(g.filedialog, 'askopenfilename', return_value='/new/GuildLevelTracker.lua') as dialog, \
+             patch.object(g, 'read_file', return_value='GuildLevelTrackerDB={characters={}}'):
+            window.choose_file()
+        self.assertEqual(
+            dialog.call_args.kwargs['initialdir'],
+            str(g.Path(root) / 'WTF' / 'Account'),
+        )
 
     def test_json_cache_contract(self):
         raw = g.write_public({'Å|R', 'A|R'})
@@ -328,6 +351,8 @@ class GuiTests(unittest.TestCase):
         for button in window.action_buttons:
             button.state.assert_called_once_with(['disabled'])
         self.assertIn('Choose your GuildLevelTracker.lua', window.empty_label.configure.call_args.kwargs['text'])
+        self.assertIn(r'World of Warcraft\_forever_\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua',
+                      window.empty_label.configure.call_args.kwargs['text'])
 
     def test_watcher_validates_content_before_change_detection(self):
         for content, expected in (('GuildLevelTrackerDB={characters={}}', True),

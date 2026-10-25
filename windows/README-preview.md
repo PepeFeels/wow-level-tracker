@@ -1,19 +1,24 @@
-# Read-only Windows file selection preview
+# Read-only Build 7 SavedVariables path preview
 
-The preview checks which SavedVariables file **would** be selected without
-reading that file's contents, reading any tokens, sending any network requests,
-or updating the installed client.
+The preview checks the file selector without reading SavedVariables contents,
+credentials or tokens, sending network requests, or changing a game installation.
 
-From the repository root in PowerShell:
+The default search root is permanently:
+
+```text
+C:\Program Files (x86)\World of Warcraft\_forever_
+```
+
+Run from the candidate root in PowerShell:
 
 ```powershell
 py windows/check_installation.py
-py windows/check_installation.py --date 2026-11-02
-py windows/check_installation.py --date 2026-11-03
-py windows/check_installation.py --date 2026-11-04
-py windows/check_installation.py --mode forever
+py windows/check_installation.py --wow-root 'D:\Games\World of Warcraft\_forever_'
+py windows/check_installation.py --lua-path 'D:\Games\World of Warcraft\_forever_\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua'
 ```
 
-On Windows, install `tzdata` if Python cannot resolve Europe/Stockholm.
-The code is not automatically installed on any Windows or Ubuntu machine.
-The real client migration and token exchange are **not** part of this PR.
+`--wow-root` selects a different installation root. `--lua-path` selects one
+exact file and takes precedence over account discovery. Multiple account files
+cause a safe stop until one is selected explicitly. A missing file reports the
+expected `WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua`
+path and suggests checking that WoW has completed a clean logout.

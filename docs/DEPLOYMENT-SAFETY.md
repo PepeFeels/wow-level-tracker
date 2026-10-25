@@ -14,11 +14,17 @@ This repository is a **development and test workspace**. It does not currently d
 
 ## Proposed rollout
 1. Place a reviewed, sanitized version of the Windows candidate in a development branch.
-2. Verify beta / Forever SavedVariables selection in `Europe/Stockholm` with a manual override, including transition-day behavior.
+2. Verify the permanent `_forever_` default, custom installation-root and exact-file overrides, multiple-account refusal, and the missing-file path message.
 3. Add isolated client/receiver tests and enforce them in CI.
 4. Test against a disposable receiver and synthetic database.
 5. Make verified backups before an explicitly approved production cutover.
 6. Roll out the Windows client and receiver in a coordinated, recoverable sequence.
 
 ## Current state
-Repository contains tested isolated client and receiver candidates. A synthetic Windows-to-Ubuntu end-to-end test passed on 2026-10-22. Production has not been deployed. See [release plan](RELEASE-PLAN.md) for blockers and next steps. GitHub CI checks test code; not live services.
+Build 6 has been used for a controlled production pilot. Build 7 is a separate
+Windows-client candidate and has not been deployed. This repository contains
+the integrated client and receiver source, but the production receiver and its
+database remain outside this workspace. No service restart, production write,
+or Build 7 deployment is part of these source changes. See [release plan](RELEASE-PLAN.md)
+for blockers and next steps. GitHub CI checks code; it does not verify live
+services or authentic WoW SavedVariables.

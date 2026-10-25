@@ -1,112 +1,58 @@
-# Windows candidate validation and remaining publication gates
+# Windows client validation and release limits
 
-Current client changes and exact Windows/PROD commands are documented in
-[CLIENT-STEPS-1-4-VERIFICATION.md](CLIENT-STEPS-1-4-VERIFICATION.md).
-That document supersedes the historical console/no-autostart descriptions below.
-The current candidate uses a native GUI and optional per-user startup; actual
-Windows build and sign-in evidence are still required.
+This document records the integrated Build 7 Windows candidate. It is evidence
+for local synthetic testing, not approval for production deployment.
 
-Implementation status, not release approval. No candidate ZIP is produced while
-actual Windows, live OAuth configuration and addon target evidence are missing.
+## Client and installation selection
 
-## Runtime and native build
+The Windows client is a native Tk GUI. It stores per-user preferences and
+credentials using Windows DPAPI, supports optional per-user startup, and leaves
+automatic sync off by default. The application has no background service or
+scheduler. OAuth, enrollment, character ownership checks, token recovery,
+manual sync, and visibility controls are implemented in the Windows client and
+receiver source.
 
-windows/browser_client.py uses Python's standard library, local modules
-credential_vault.py, savedvariables.py and install_selection.py, Windows DPAPI,
-and the user's browser. No Discord client secret or third-party HTTP client is
-needed on Windows. The bundled timezone database is required for Europe/Stockholm
-selection on systems without IANA timezone data. The candidate remains a console
-application; it has no scheduler, autostart installer or background service.
+The permanent default WoW root is
+`C:\Program Files (x86)\World of Warcraft\_forever_`. The selector searches
+`WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua`; it stops
+when multiple account files are found. Users may choose another root or an
+exact file. Missing-file errors include an example expected path. The path
+selection change removes date and timezone dependence and does not itself
+change credentials or sync policy.
 
-windows/build-beta.ps1 delegates to tools/build_windows_beta.py. It builds the NEW
-browser_client.py workflow, not the legacy level_client_candidate.py preview.
-It requires a native Windows x64 CPython 3.12 virtual environment, an explicitly
-specified exact Python patch version and exactly the build distributions recorded
-in build-dependencies.json (pip is allowed as environment tooling). Pin that Python
-installer/runtime and its checksum in the actual build-machine record. Do not
-claim byte-identical executable reproducibility before comparing real builds.
+## Build and test evidence
 
-requirements-build.lock pins eight package versions to exact Windows x64/universal
-wheel SHA-256 values obtained from public PyPI metadata. No packages were installed
-in this task. Provisioning a Windows build environment requires separate approval;
-use a new isolated venv and the lock with --require-hashes --only-binary=:all:,
-preferably an approved offline wheelhouse. Never install build packages globally.
-The build script itself never installs, updates, downloads or publishes packages.
+The integrated candidate was built on native Windows x64 with CPython 3.12.10
+and the locked PyInstaller 6.22.3 environment. The builder uses PyInstaller
+one-file windowed mode and refuses to overwrite prior output.
 
-Run on the actual Windows build machine, after approved provisioning:
-    .\windows\build-beta.ps1 -Python <venv-python.exe> -ExpectedPythonVersion <exact-3.12.x>
+- Full regression: 286 tests, 276 passed, 0 failures, 0 errors, 10 skipped.
+- Native build gate: 161 tests, no skips, failures, or errors.
+- Frozen EXE acceptance: 1 passed using a local loopback receiver, synthetic
+  provider responses, a synthetic character, and Windows DPAPI.
+- EXE runtime and UI-startup checks passed.
+- The EXE SHA-256 and source-file hashes are recorded in the build provenance
+  and `SHA256SUMS.txt` next to the artifact.
 
-The process refuses existing build/windows-beta and build/windows-beta-work.
-It runs relevant source tests with ZERO skips permitted, uses PyInstaller onefile
-console mode with tzdata and ctypes dependencies, then runs the generated EXE's
---help, --check-runtime and the frozen acceptance test. The latter uses actual
-DPAPI and a mocked-Discord loopback receiver for enrollment, updates, credential
-rotation/revocation and logout. Build logs, dependency/source provenance and an
-EXE SHA-256 are retained; none is a final distribution ZIP or release approval.
-No Linux-generated EXE is accepted. The old preview builder remains unchanged.
+The frozen acceptance covers login protocol simulation, enrollment, a level
+update, token rotation and revocation, logout, and local credential cleanup.
+The test does not contact production or perform real Discord OAuth.
 
-A separate clean Windows user/machine without Python must then validate the EXE,
-file selection, DPAPI persistence, real default-browser launch, normal-user operation,
-copy/extract installation, updates and removal. Automatic browser API tests mock
-os.startfile intentionally; they do not demonstrate an actual interactive launch.
-Windows 10/11 x64 are validation targets, not a claimed supported matrix yet.
+## Remaining verification limits
 
-## Addon validation without a game client
+- No authentic WoW-generated SavedVariables file was available. Parser and
+  installation selection tests use synthetic fixtures; actual game-file
+  compatibility remains unverified.
+- The skips include addon Lua-runtime checks and symlink cases unavailable in
+  the environment. No Lua version is asserted to match WoW Forever's runtime.
+- A clean-machine installation and real default-browser OAuth test have not
+  been performed.
+- Existing Build 6 review notes compare the installed receiver source and
+  report the visibility status route. No live `/visibility/status` request was
+  performed in this release-preparation run.
+- Build 7 has not been deployed. No GitHub push, merge, tag, or release was
+  performed by the build process.
 
-An existing compiler and make built official Lua 5.1.5 under
-build/lua-runtime-5.1.5-verified, using tools/build_lua_runtime.py and the SHA-256
-published at https://www.lua.org/ftp/. No make install, system package, sudo,
-system PATH update or interpreter replacement occurred. The initial rejected
-archive-extraction attempt remains separately preserved under build/.
-
-Use WLT_TEST_LUA to select the local interpreter for test_addon_beta.py.
-All 13 addon tests now pass, including six executable methods (seven scenarios
-when both duplicate fixture orders are counted). luac -p also passes for the
-addon, harness and all fixtures. This is trusted synthetic execution only; never
-execute user-supplied SavedVariables. Lua 5.1.5 is not asserted to be Forever's
-embedded version, and the old interpreter is not bundled with either release.
-
-The manifest's Interface value remains absent pending trustworthy target-client
-evidence. Host Lua success cannot establish WoW API/event signatures or real
-SavedVariables serialization/persistence. These are still addon release blockers.
-
-Correct intended addon location:
-    C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns\GuildLevelTracker
-It must contain GuildLevelTracker.toc and Tracker.lua directly. Confirm the actual
-supported game installation before copying; the path is not build/API evidence.
-
-## Security review: blockers versus later improvements
-
-Blockers before usable guild/private BETA distribution:
-- Native Windows build and frozen DPAPI acceptance are not executed here: the
-  available Windows host exposes unusable Python aliases and no usable runtime.
-- Real registered Discord application, exact callback/origin and controlled
-  identity/membership login must be verified. No hostname or credentials are chosen.
-- Guild-departure enforcement is now implemented and synthetically tested: fresh
-  server-side lookups gate updates/enrollment/rotation, confirmed departure hides
-  owned characters and revokes tokens, and same-owner rejoin recovery needs a new
-  login. Real server-only bot configuration/access and controlled Discord validation
-  remain required. Detection occurs on requests, not through a running gateway.
-  See OAUTH-DEVELOPMENT.md for bounded outage behavior and preserved reservations.
-- Validate HTTPS ingress, request limits and rate enforcement before exposing this
-  development server. Existing per-process counters reset on restart and must not
-  be presented as durable public abuse controls. No staging/PROD changes authorized.
-- Addon target compatibility evidence, actual Windows clean-machine/browser tests,
-  dependency/license/privacy review and final artifact-byte review remain required.
-- Finish user instructions for the verified artifacts, then satisfy both readiness
-  gates and assemble/hash the exact two ZIPs. Never substitute internal archives.
-
-Later improvements, unless rollout requires them earlier:
-- Shared durable OAuth/session store for multiple workers. A deliberately single
-  process with restart-invalidated login sessions is coherent for an explicitly
-  restricted test environment; multiple workers are currently unsupported.
-- Durable centralized rate counters are required for public/multiworker deployment;
-  their absence does not prevent isolated synthetic or controlled local tests.
-- Background scheduling, GUI/installer conveniences and auto-update are optional
-  product scope, not functions the current console candidate claims to provide.
-
-Existing Phase 1 schema, registrations, legacy handler semantics and old test
-archives are preserved. Logout clears only the browser session locally, including
-expired/offline cases; character credentials remain active until explicit revoke.
-Offline logout reports that remote revocation was not confirmed. Unique atomic
-vault temporary files preserve unrelated files, and credential reads are bounded.
+Do not describe this candidate as verified against authentic WoW data or real
+Discord OAuth. Keep Build 6 available as the fallback until the remaining
+checks and the controlled rollout are complete.

@@ -16,6 +16,7 @@ from gui_table import TableCells
 from savedvariables import read_file
 from windows_startup import Startup, SingleInstance
 from receiver_settings import ReceiverSettings, DEFAULT_RECEIVER
+from install_selection import DEFAULT_WOW_ROOT, expected_savedvariables_example
 
 
 
@@ -376,7 +377,10 @@ class TrackerWindow:
         self.table.configure(yscrollcommand=vertical_extent, xscrollcommand=horizontal_extent)
         self.table.grid(row=1, column=0, sticky='nsew')
         self.cells = TableCells(self)
-        self.empty_label = ttk.Label(self.table, text='Choose your GuildLevelTracker.lua file to load characters',
+        wow_root = Path(os.environ.get('WOW_LEVEL_TRACKER_WOW_ROOT', str(DEFAULT_WOW_ROOT)))
+        example = expected_savedvariables_example(wow_root)
+        self.empty_label = ttk.Label(self.table,
+            text=f'Choose your GuildLevelTracker.lua file to load characters. Expected, for example: {example}',
                                     style='Muted.TLabel', anchor='center', wraplength=400)
         self.empty_label.place(relx=.5, rely=.55, anchor='center')
         footer = ttk.Frame(shell, padding=(20, 0, 20, 14))
@@ -490,14 +494,27 @@ class TrackerWindow:
 
     def _file_text(self):
         path = self.saved_file.get()
+        wow_root = Path(os.environ.get('WOW_LEVEL_TRACKER_WOW_ROOT', str(DEFAULT_WOW_ROOT)))
+        example = expected_savedvariables_example(wow_root)
         if not path:
-            raise workflow.WorkflowError('Choose the WoW SavedVariables file first.')
+            raise workflow.WorkflowError(
+                f'Choose the WoW SavedVariables file first. Expected, for example: {example}'
+            )
         if not Path(path).is_file():
-            raise workflow.WorkflowError('Saved file no longer exists. Use Choose to select GuildLevelTracker.lua.')
+            raise workflow.WorkflowError(
+                f'Saved file no longer exists. Use Browse to select it. Expected, for example: {example}'
+            )
         return read_file(Path(path))
 
     def choose_file(self):
+        wow_root = Path(os.environ.get('WOW_LEVEL_TRACKER_WOW_ROOT', str(DEFAULT_WOW_ROOT)))
+        account_root = wow_root / 'WTF' / 'Account'
+        initial_dir = (
+            account_root if account_root.is_dir() else
+            wow_root if wow_root.is_dir() else Path.home()
+        )
         path = filedialog.askopenfilename(title='Select GuildLevelTracker.lua',
+            initialdir=str(initial_dir),
             filetypes=(('WoW SavedVariables', '*.lua'), ('All files', '*.*')))
         if path:
             try:
@@ -528,8 +545,13 @@ class TrackerWindow:
             if self.saved_file.get():
                 self.status.set(f'Cannot read SavedVariables: {error}')
             self.counts.set('—   CHARACTERS')
-            self.empty_label.configure(text='SavedVariables unavailable. Browse to choose the file again.' if self.saved_file.get() else
-                                       'Choose your GuildLevelTracker.lua file to load characters')
+            wow_root = Path(os.environ.get('WOW_LEVEL_TRACKER_WOW_ROOT', str(DEFAULT_WOW_ROOT)))
+            example = expected_savedvariables_example(wow_root)
+            self.empty_label.configure(
+                text=(f'SavedVariables unavailable. Browse to choose the file again. Expected, for example: {example}'
+                      if self.saved_file.get() else
+                      f'Choose your GuildLevelTracker.lua file to load characters. Expected, for example: {example}')
+            )
             self.empty_label.place(relx=.5, rely=.55, anchor='center')
             self.action_buttons[0].state(['disabled'])
             self.action_buttons[1].state(['disabled'])

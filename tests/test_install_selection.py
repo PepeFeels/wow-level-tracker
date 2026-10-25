@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "windows"))
 from install_selection import (  # noqa: E402
     DEFAULT_WOW_ROOT,
     SelectionError,
+    expected_savedvariables_example,
     resolve_from_environment,
     resolve_lua_path,
 )
@@ -54,7 +55,7 @@ class TestSavedVariablesPaths(unittest.TestCase):
         message = str(caught.exception)
         self.assertIn("WTF", message)
         self.assertIn("<account name>", message)
-        self.assertIn("SavedVariables\\GuildLevelTracker.lua", message)
+        self.assertIn(str(expected_savedvariables_example(missing_root)), message)
         self.assertIn("WOW_LEVEL_TRACKER_WOW_ROOT", message)
         self.assertIn("WOW_LEVEL_TRACKER_LUA_PATH", message)
 

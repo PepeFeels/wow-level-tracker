@@ -48,7 +48,7 @@ class GuiTests(unittest.TestCase):
         with self.assertRaisesRegex(g.workflow.WorkflowError, 'Use Browse') as caught:
             window._file_text()
         self.assertIn(
-            r'World of Warcraft\_forever_\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua',
+            str(g.expected_savedvariables_example()),
             str(caught.exception),
         )
 
@@ -351,7 +351,7 @@ class GuiTests(unittest.TestCase):
         for button in window.action_buttons:
             button.state.assert_called_once_with(['disabled'])
         self.assertIn('Choose your GuildLevelTracker.lua', window.empty_label.configure.call_args.kwargs['text'])
-        self.assertIn(r'World of Warcraft\_forever_\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua',
+        self.assertIn(str(g.expected_savedvariables_example()),
                       window.empty_label.configure.call_args.kwargs['text'])
 
     def test_watcher_validates_content_before_change_detection(self):

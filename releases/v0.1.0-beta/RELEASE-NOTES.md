@@ -1,34 +1,23 @@
 # WoW Forever Level Tracker v0.1.0-beta
 
-DRAFT / HOLD - do not publish as a usable release.
-Repository: PepeFeels/wow-level-tracker. Intended tag: v0.1.0-beta.
-Intended GitHub release type: prerelease (not latest stable).
+Windows companion and addon beta prerelease for `PepeFeels/wow-level-tracker`.
+This is a prerelease, not the stable/latest release.
 
-The planned distribution has two separate installation packages:
-- WoWForeverLevelTracker-Addon-v0.1.0-beta.zip
-- WoWForeverLevelTracker-Windows-v0.1.0-beta.zip
-- SHA256SUMS.txt covering exactly those two ZIPs
+The Windows companion uses a dedicated Build 7 profile, DPAPI-protected local
+credentials, Discord OAuth and explicit per-character enrollment. It synchronizes
+only enrolled characters when the user starts a manual sync. The default is
+manual sync; automatic sync is off.
 
-Neither package is ready. Browser Discord authentication and a compatible
-backend update flow are missing. Addon compatibility, Lua execution and Windows
-runtime/installation validation are incomplete. The WoW Forever BETA is closed;
-no live compatibility success is claimed. No release assets or hashes are promised
-until both packages pass verification. See RELEASE-CHECKLIST.md internally.
+The addon records local character snapshots in SavedVariables. The observed
+manifest Interface is `16001`, but WoW Forever runtime loading and a freshly
+generated SavedVariables file have not been verified. The project owner explicitly
+accepts this limited runtime risk for the beta. Do not treat that acceptance as
+evidence that the addon works in-game.
 
-The addon records local character snapshots. The Windows candidate safely parses
-supported SavedVariables data, but its legacy test transport is not the promised
-browser-authenticated product. Character data is self-declared, not ownership proof.
+Character names and realms are self-declared game data, not proof of in-game
+ownership. Receiver authorization binds registrations and updates to the signed-in
+Discord owner. Discord `/levels` is not available or promised by this release.
 
-Before publication replace this hold with the actually verified build/platforms,
-feature scope, authentication steps, known limitations, final checksums and tested
-installation instructions from INSTALL-ADDON.md and INSTALL-WINDOWS.md. Do not
-publish unfinished instructions or internal development review material.
-
-Default addon destination:
-C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns
-Confirm the actual installation location; this default is not client-build evidence.
-Back up existing addon/SavedVariables privately before installation or updates.
-
-Never upload internal test archives, review patches, development backups, logs,
-databases, SavedVariables, credentials or server configuration as release assets.
-No commit, tag, push, GitHub draft/release creation or upload is authorized yet.
+Install only the Windows and addon ZIPs attached to this prerelease, and verify
+each against `SHA256SUMS.txt`. Preserve Build 6 and use the documented rollback
+if the beta fails. Keep credentials and real SavedVariables private.

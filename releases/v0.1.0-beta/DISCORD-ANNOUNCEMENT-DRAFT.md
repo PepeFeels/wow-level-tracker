@@ -1,17 +1,17 @@
-# Discord announcement draft - DO NOT SEND
+# Guild Discord announcement — Build 7 beta
 
-WoW Forever Level Tracker addon BETA v0.1.0-beta is being prepared for a small
-manual test. It records local character name, realm, class and level and offers
-/wlt status and /wlt help. It does not upload, authenticate Discord, enroll
-characters, or prove in-game ownership.
+WoW Forever Level Tracker Build 7 Beta is available here: <GitHub prerelease URL>
 
-STATUS: HOLD. WoW Forever Interface/API compatibility is unresolved.
-Do not attach the current local test archive or announce it as installable yet.
+Download the Windows ZIP and addon ZIP from the prerelease, then verify both
+against `SHA256SUMS.txt`. Follow the included Windows and addon installation
+guides. Build 7 uses a separate Windows profile so Build 6 remains available as
+a fallback. Leave automatic sync off and manually review the selected character
+before any sync.
 
-After compatibility review and a successful in-game test, replace this HOLD block
-with the verified game build, installation guide, exact approved addon ZIP,
-trusted SHA-256, and known issues. Any changed package needs its own version/hash.
-Testers must keep backups private and report sanitized errors only.
+Known limitation: the project owner has accepted a beta release before live WoW
+Forever addon loading and authentic SavedVariables persistence have been
+verified. The addon Interface value is based on the existing installation; it
+is not runtime proof. Keep Build 6 installed if you want an immediate rollback.
 
-The Windows client ZIP is not available; Discord login and server integration
-are not part of this addon BETA. No download URL or checksum is promised here.
+There is no `/levels` Discord slash command in this release. Do not post real
+SavedVariables, credential files, or private profile data in Discord.

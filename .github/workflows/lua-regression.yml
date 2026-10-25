@@ -1,0 +1,45 @@
+name: Lua 5.1 and full regression
+
+on:
+  push:
+    branches: ['release/**']
+    paths:
+      - 'addon/**'
+      - 'tests/**'
+      - 'windows/**'
+      - 'receiver/**'
+      - 'tools/**'
+      - 'requirements-panel.txt'
+      - '.github/workflows/lua-regression.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'addon/**'
+      - 'tests/**'
+      - 'windows/**'
+      - 'receiver/**'
+      - 'tools/**'
+      - 'requirements-panel.txt'
+      - '.github/workflows/lua-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated runner Lua and Python test dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y lua5.1
+          python -m pip install -r requirements-panel.txt
+          lua5.1 -v
+          test "$(lua5.1 -e 'io.write(_VERSION)')" = 'Lua 5.1'
+      - name: Run full regression with Lua 5.1
+        run: python -B tools/run_client_regression.py --output "$RUNNER_TEMP/wlt-lua-regression" --lua /usr/bin/lua5.1

@@ -32,7 +32,7 @@ class ReleaseAssemblyTests(unittest.TestCase):
         (self.root / builder.EXE).write_bytes(b'MZSYNTHETIC_NOT_EXECUTABLE')
         self.state = {'tag': builder.TAG, 'gates': {
             name: {'status':'passed', 'evidence':'synthetic test mechanics only'}
-            for name in builder.GATES}, 'reviewed_input_sha256': {
+            for name in builder.GATES}, 'accepted_risks': {}, 'reviewed_input_sha256': {
                 name: hashlib.sha256((self.root/name).read_bytes()).hexdigest()
                 for name in builder.INPUTS}}
         self.save()
@@ -66,6 +66,30 @@ class ReleaseAssemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'browser_auth'):
             builder.assemble(self.root, Path('dist/release-candidates/blocked'))
         self.assertFalse((self.root/'dist').exists())
+
+    def test_exact_project_owner_runtime_waiver_is_limited_to_addon_target(self):
+        self.state['gates']['addon_target_evidence'] = {
+            'status':'waived', 'evidence':'Owner accepted only addon runtime uncertainty'}
+        self.state['accepted_risks'] = {
+            'addon_target_evidence': dict(builder.RUNTIME_WAIVER)}
+        self.save()
+        self.assertEqual(builder.inspect(self.root)[0], [])
+        self.state['gates']['browser_auth'] = {
+            'status':'waived', 'evidence':'Not accepted'}
+        self.state['accepted_risks']['browser_auth'] = dict(builder.RUNTIME_WAIVER)
+        self.save()
+        blockers,_=builder.inspect(self.root)
+        self.assertTrue(any('Only the documented' in item for item in blockers))
+        self.assertTrue(any('browser_auth' in item for item in blockers))
+
+    def test_runtime_waiver_requires_exact_scope_and_evidence(self):
+        self.state['gates']['addon_target_evidence'] = {
+            'status':'waived', 'evidence':'Owner accepted only addon runtime uncertainty'}
+        self.state['accepted_risks'] = {
+            'addon_target_evidence': {**builder.RUNTIME_WAIVER, 'scope':'all release checks'}}
+        self.save()
+        blockers,_=builder.inspect(self.root)
+        self.assertTrue(any('addon_target_evidence' in item for item in blockers))
 
     def test_stale_source_hash_blocks_assembly(self):
         (self.root/'addon/GuildLevelTracker/Tracker.lua').write_text('changed source')

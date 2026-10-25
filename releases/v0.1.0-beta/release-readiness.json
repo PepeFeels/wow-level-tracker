@@ -2,8 +2,8 @@
   "tag": "v0.1.0-beta",
   "gates": {
     "addon_target_evidence": {
-      "status": "blocked",
-      "evidence": ""
+      "status": "waived",
+      "evidence": "Project-owner step 53 acceptance covers only live WoW Forever addon loading and authentic SavedVariables generation. The release does not claim runtime compatibility."
     },
     "lua_regressions": {
       "status": "blocked",
@@ -42,5 +42,12 @@
       "evidence": ""
     }
   },
-  "reviewed_input_sha256": {}
+  "reviewed_input_sha256": {},
+  "accepted_risks": {
+    "addon_target_evidence": {
+      "accepted_by": "Project owner",
+      "scope": "WoW Forever addon loading and authentic SavedVariables generation only",
+      "evidence": "Explicit project-owner acceptance in release task step 53; no claim of runtime compatibility."
+    }
+  }
 }

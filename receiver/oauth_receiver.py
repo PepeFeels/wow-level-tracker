@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import base64, hashlib, json, re, secrets, sqlite3, threading, time
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from urllib.parse import urlencode, urlsplit, parse_qs
 import urllib.request, urllib.error
 from receiver import enrollment as e
@@ -204,9 +205,10 @@ class Service:
             cookie=cookies.get('wlt_'+login,'')
             if item['status']!='browser' or not secret_text(cookie) or not secrets.compare_digest(item['cookie_hash'],digest(cookie)):
                 raise Denied()
-            item['status']='failed'  # Atomic callback claim, including errors.
+            item['status']='verifying'  # Claim once; handoff remains pending.
             verifier=item.pop('verifier')
             if query.get('iss','https://discord.com')!='https://discord.com' or query.get('error') or not _text(code,2048):
+                item['status']='failed'
                 raise Denied(403,'login_failed')
         access=None
         try:
@@ -230,13 +232,26 @@ class Service:
                     member['user'].get('id')!=uid or member.get('pending',False) is not False):
                 raise Denied(403,'guild_membership_required')
             principal=e.Principal(int(uid),int(self.config.guild_id))
+        except BaseException:
+            with self.lock:
+                item['status']='failed'
+            raise
         finally:
-            if isinstance(access,str) and access:
-                self.provider.revoke(access)
+            try:
+                if isinstance(access,str) and access:
+                    self.provider.revoke(access)
+            except BaseException:
+                with self.lock:
+                    item['status']='failed'
+                raise
         with self.lock:
             if self.clock()>=item['expires']:
+                item['status']='failed'
                 raise Denied(403,'login_expired')
             if self.departures.get(str(principal.discord_user_id),(0,0))[0]>item['generation']:
+                item['status']='failed'
+                raise Denied(403,'new_authentication_required')
+            if item['status']!='verifying':
                 raise Denied(403,'new_authentication_required')
             item.update(status='ready',principal=principal)
         return login
@@ -250,7 +265,7 @@ class Service:
             if (item is None or not secrets.compare_digest(item['poll_hash'],digest(poll)) or
                     not secrets.compare_digest(item['challenge'],proof(verifier))):
                 raise Denied()
-            if item['status'] in ('new','browser'):
+            if item['status'] in ('new','browser','verifying'):
                 return 202,{'status':'pending'}
             if item['status']!='ready':
                 raise Denied(403,'login_failed_or_used')
@@ -337,6 +352,33 @@ class Service:
             return self._set_visibility(name,realm,principal,False,None)
         with self.member_guard(str(principal.discord_user_id)) as checked:
             return self._set_visibility(name,realm,principal,True,checked)
+
+    def visibility_status(self,data,token):
+        """Read visibility only for an active character owned by this session."""
+        principal=self.principal(token)
+        name,realm=data.get('name'),data.get('realm')
+        if not _text(name) or not _text(realm):
+            raise Denied(400,'invalid_request')
+        owner=str(principal.discord_user_id)
+        uri=Path(self.path).resolve().as_uri()+'?mode=ro'
+        con=sqlite3.connect(uri,uri=True,timeout=5)
+        con.row_factory=sqlite3.Row
+        try:
+            e.validate_schema(con)
+            row=con.execute(
+                'SELECT c.is_public FROM characters c '
+                'JOIN character_registrations r ON r.character_id=c.character_id '
+                'WHERE c.name=? AND c.realm=? AND c.claimed_by=? '
+                'AND r.original_owner=? AND r.unregistered_at IS NULL',
+                (name,realm,owner,owner)
+            ).fetchone()
+        finally:
+            con.close()
+        if row is None:
+            raise Denied(403,'not_owned')
+        if row['is_public'] not in (0,1):
+            raise Denied(409,'invalid_visibility_state')
+        return 200,{'status':'visibility_status','visible':bool(row['is_public'])}
 
     def _set_visibility(self,name,realm,principal,visible,checked):
         owner=str(principal.discord_user_id)
@@ -436,6 +478,8 @@ class Service:
             return 200,self.start(data)
         if route=='/oauth/handoff':
             return self.handoff(data)
+        if route=='/visibility/status':
+            return self.visibility_status(data,token)
         if route=='/visibility':
             return self.visibility(data,token)
         if route=='/oauth/logout':

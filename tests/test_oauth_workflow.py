@@ -111,19 +111,23 @@ class WorkflowTests(unittest.TestCase):
             )
 
         before = self.snapshot()
+        database_before = self.path.read_bytes()
         self.assertEqual(
             status(session),
             (200, {'status': 'visibility_status', 'visible': False})
         )
         self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.path.read_bytes(), database_before)
 
         self.client.visibility('Druid', 'Realm', True)
         before = self.snapshot()
+        database_before = self.path.read_bytes()
         self.assertEqual(
             status(session),
             (200, {'status': 'visibility_status', 'visible': True})
         )
         self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.path.read_bytes(), database_before)
 
         for token, name in (
             (None, 'Druid'),
@@ -134,6 +138,34 @@ class WorkflowTests(unittest.TestCase):
                 status(token, name)
 
         self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.path.read_bytes(), database_before)
+
+    def test_visibility_status_http_rejects_missing_invalid_auth_and_bad_params_without_writes(self):
+        session = self.login()
+        self.client.enroll(self.lua(), 'Druid', 'Realm')
+        before = self.snapshot()
+        database_before = self.path.read_bytes()
+        payload = {'name': 'Druid', 'realm': 'Realm'}
+
+        for token in (None, 'invalid'):
+            status, _ = w.send(self.base, '/visibility/status', token, payload)
+            self.assertEqual(status, 401)
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual(self.path.read_bytes(), database_before)
+
+        for invalid_payload in (
+            {},
+            {'realm': 'Realm'},
+            {'name': '', 'realm': 'Realm'},
+            {'name': 'Druid', 'realm': None},
+            {'name': 7, 'realm': 'Realm'},
+        ):
+            status, _ = w.send(
+                self.base, '/visibility/status', session, invalid_payload
+            )
+            self.assertEqual(status, 400)
+            self.assertEqual(self.snapshot(), before)
+            self.assertEqual(self.path.read_bytes(), database_before)
 
     def test_visibility_status_rejects_another_owner(self):
         session = self.login()

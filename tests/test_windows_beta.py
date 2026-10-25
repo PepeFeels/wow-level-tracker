@@ -67,6 +67,19 @@ class VisibilityClientTests(unittest.TestCase):
                 client.visibility_status('A', 'Realm')
         sender.assert_not_called()
 
+    def test_missing_status_endpoint_fails_closed_without_retry(self):
+        sender = Mock(return_value=(404, {'status': 'not_found'}))
+        client = w.Client('https://receiver.invalid', 'synthetic-unused', sender=sender)
+        with patch.object(client, 'session', return_value={'token': 'synthetic'}):
+            with self.assertRaisesRegex(
+                w.WorkflowError, r'HTTP 404.*no automatic retry'
+            ):
+                client.visibility_status('A', 'Realm')
+        sender.assert_called_once_with(
+            'https://receiver.invalid', '/visibility/status', 'synthetic',
+            {'name': 'A', 'realm': 'Realm'}
+        )
+
 class VaultSafetyTests(unittest.TestCase):
     def test_existing_old_temporary_file_is_preserved(self):
         with tempfile.TemporaryDirectory() as folder:

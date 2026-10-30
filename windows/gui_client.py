@@ -11,13 +11,14 @@ from pathlib import Path
 
 import browser_client as workflow
 from gui_preferences import GuiPreferences
+from product_version import VERSION, PRODUCT_NAME
+from wow_detection import discover_installations, preselected
 from gui_art import class_icon, crest, action_icon, CLASSES
 from gui_table import TableCells
 from savedvariables import read_file
 from windows_startup import Startup, SingleInstance
 from receiver_settings import ReceiverSettings, DEFAULT_RECEIVER
 from install_selection import DEFAULT_WOW_ROOT, expected_savedvariables_example
-from profile_paths import build7_profile_path
 
 
 
@@ -52,16 +53,21 @@ def write_public(values):
 
 
 class TrackerWindow:
+    PROFILE_DIRECTORY = 'WoWLevelTracker'
+
+    def receiver_settings(self):
+        return ReceiverSettings(self.profile)
+
     def __init__(self, root):
         self.root = root
-        self.root.title('WoW Forever Level Tracker')
+        self.root.title(f'{PRODUCT_NAME} {VERSION}')
         self.root.geometry('1100x720')
         self._closed = False
         self._after_ids = set()
         self.root.bind('<Destroy>', self._cancel_after, add='+')
         self.root.protocol('WM_DELETE_WINDOW', self.close)
-        self.profile = build7_profile_path()
-        self.settings = ReceiverSettings(self.profile)
+        self.profile = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / self.PROFILE_DIRECTORY
+        self.settings = self.receiver_settings()
         self.preferences = GuiPreferences(self.profile)
         self.api = tk.StringVar(value=DEFAULT_RECEIVER)
         self.saved_file = tk.StringVar()
@@ -100,6 +106,8 @@ class TrackerWindow:
         self._schedule(5000, self._watch_file)
 
     def _schedule(self, delay, callback):
+        if self._closed:
+            return None
         pending = {}
 
         def invoke():
@@ -153,27 +161,27 @@ class TrackerWindow:
             label.configure(wraplength=width)
 
     def _layout(self):
-        bg, ink, muted = '#F8FAFC', '#111827', '#64748B'
+        bg, ink, muted = '#F3EBD8', '#302619', '#706047'
         self.root.configure(background=bg)
         self.root.minsize(800, 600)
         style = ttk.Style(self.root)
         style.theme_use('clam')
         style.configure('.', font=('Segoe UI', 10), background=bg, foreground=ink)
-        style.configure('Card.TFrame', background='white', bordercolor='#D5DCE5',
+        style.configure('Card.TFrame', background='white', bordercolor='#BAA57A',
                         relief='solid', borderwidth=1)
         style.configure('Panel.TLabel', background='white')
         style.configure('Muted.TLabel', background='white', foreground=muted)
-        style.configure('Stats.TFrame', background='#EAF0F7')
-        style.configure('Stats.TLabel', background='#EAF0F7', foreground=muted)
-        style.configure('TEntry', padding=8, fieldbackground='white', bordercolor='#D5DCE5')
+        style.configure('Stats.TFrame', background='#E8DABD')
+        style.configure('Stats.TLabel', background='#E8DABD', foreground=muted)
+        style.configure('TEntry', padding=8, fieldbackground='white', bordercolor='#BAA57A')
         style.configure('TButton', padding=(10, 10), background='white',
-                        bordercolor='#D5DCE5', foreground=ink)
-        style.map('TButton', background=[('active', '#EFF4FC')],
+                        bordercolor='#BAA57A', foreground=ink)
+        style.map('TButton', background=[('active', '#EFE1BF')],
                   foreground=[('disabled', '#94A3B8')])
-        for name, color in (('Primary', '#2563EB'), ('Discord', '#5865F2')):
+        for name, color in (('Primary', '#785322'), ('Discord', '#5865F2')):
             style.configure(name + '.TButton', background=color, foreground='white')
-            style.map(name + '.TButton', background=[('disabled', '#CBD5E1'), ('active', '#1D4ED8')],
-                      foreground=[('disabled', '#64748B'), ('!disabled', 'white')])
+            style.map(name + '.TButton', background=[('disabled', '#CBD5E1'), ('active', '#604019')],
+                      foreground=[('disabled', '#706047'), ('!disabled', 'white')])
         style.configure('Quiet.TButton', padding=(6, 6), background='white',
                         foreground=muted, borderwidth=0)
         style.configure('Danger.TButton', foreground='#DC2626')
@@ -181,10 +189,10 @@ class TrackerWindow:
         scale = float(self.root.tk.call('tk', 'scaling')) / (96 / 72)
         self.ui_scale = scale
         style.configure('Treeview', rowheight=round(68 * scale), font=('Segoe UI', 11),
-                        background='white', fieldbackground='white', bordercolor='#D5DCE5')
-        style.configure('Treeview.Heading', font=('Segoe UI', 11), background='#F8FAFC',
+                        background='white', fieldbackground='white', bordercolor='#BAA57A')
+        style.configure('Treeview.Heading', font=('Segoe UI', 11), background='#F3EBD8',
                         padding=(8, round(10 * scale)), relief='flat')
-        style.map('Treeview', background=[('selected', '#DBEAFE')], foreground=[('selected', ink)])
+        style.map('Treeview', background=[('selected', '#E7D4A4')], foreground=[('selected', ink)])
         # Keep actions/status outside the upper viewport. At normal sizes
         # only the table scrolls; the canvas is a minimum-height fallback.
         shell = ttk.Frame(self.root)
@@ -260,7 +268,7 @@ class TrackerWindow:
         stats = ttk.Frame(header, style='Stats.TFrame', padding=(16, 12))
         stats.grid(row=0, column=2, rowspan=2, padx=(16, 0), sticky='ns')
         self.counts = tk.StringVar(value='—')
-        self.stats_icon = action_icon(self.root, 'users', round(34 * scale), '#64748B')
+        self.stats_icon = action_icon(self.root, 'users', round(34 * scale), '#706047')
         ttk.Label(stats, image=self.stats_icon, style='Stats.TLabel').grid(row=0, column=0, rowspan=2, padx=(0, 14))
         ttk.Label(stats, text='—   MEMBERS', style='Stats.TLabel').grid(row=0, column=1, sticky='w')
         ttk.Label(stats, textvariable=self.counts, style='Stats.TLabel',
@@ -278,10 +286,10 @@ class TrackerWindow:
         top.grid(row=0, column=0, sticky='ew')
         top.columnconfigure(0, weight=1)
         self.icons = {name: action_icon(self.root, name, round(18 * scale), color)
-                      for name, color in (('connection', '#2563EB'), ('edit', muted), ('info', muted),
+                      for name, color in (('connection', '#785322'), ('edit', muted), ('info', muted),
                           ('discord', 'white'), ('copy', ink), ('folder', muted), ('users', ink),
-                          ('enroll', 'white'), ('sync', '#334155'), ('eye', '#2563EB'),
-                          ('rotate', '#334155'), ('revoke', '#DC2626'), ('logout', '#334155'))}
+                          ('enroll', 'white'), ('sync', '#51432F'), ('eye', '#785322'),
+                          ('rotate', '#51432F'), ('revoke', '#DC2626'), ('logout', '#51432F'))}
         ttk.Label(top, text='Connection', image=self.icons['connection'], compound='left',
                   style='Panel.TLabel', font=('Segoe UI', 12, 'bold'), padding=(0, 0, 12, 0)).grid(row=0, column=0, sticky='w')
         self.buttons = []
@@ -314,7 +322,13 @@ class TrackerWindow:
         self.buttons.extend((copy, save))
         receiver_error_label = ttk.Label(self.receiver_editor, textvariable=self.receiver_error,
             style='Muted.TLabel', foreground='#DC2626', wraplength=1)
-        receiver_error_label.grid(row=1, column=0, columnspan=4, sticky='ew')
+        def receiver_error_visibility(*args):
+            if self.receiver_error.get():
+                receiver_error_label.grid(row=1, column=0, columnspan=4, sticky='ew')
+            else:
+                receiver_error_label.grid_remove()
+        self.receiver_error.trace_add('write', receiver_error_visibility)
+        receiver_error_visibility()
         receiver_error_label.bind('<Configure>', lambda e: self._wrap_to_width(receiver_error_label, e.width))
         separator = ttk.Separator(server)
         separator.grid(row=2, column=0, sticky='ew', pady=12)
@@ -352,7 +366,8 @@ class TrackerWindow:
                   font=('Segoe UI', 13, 'bold'))
         characters_title.grid(row=0, column=0, sticky='w', pady=(0, 12))
         columns = ('name', 'realm', 'class', 'level', 'enrolled', 'public')
-        self.table = ttk.Treeview(card, columns=columns, show='headings', selectmode='browse', height=1)
+        # Reserve two complete rows even while the receiver editor is expanded.
+        self.table = ttk.Treeview(card, columns=columns, show='headings', selectmode='browse', height=2)
         self.class_images = {name: class_icon(self.root, name, round(32 * scale)) for name in CLASSES}
         self.class_images['UNKNOWN'] = class_icon(self.root, '', round(32 * scale))
         minimums = dict(name=140, realm=110, **{'class': 180}, level=70, enrolled=110, public=190)
@@ -378,10 +393,7 @@ class TrackerWindow:
         self.table.configure(yscrollcommand=vertical_extent, xscrollcommand=horizontal_extent)
         self.table.grid(row=1, column=0, sticky='nsew')
         self.cells = TableCells(self)
-        wow_root = Path(os.environ.get('WOW_LEVEL_TRACKER_WOW_ROOT', str(DEFAULT_WOW_ROOT)))
-        example = expected_savedvariables_example(wow_root)
-        self.empty_label = ttk.Label(self.table,
-            text=f'Choose your GuildLevelTracker.lua file to load characters. Expected, for example: {example}',
+        self.empty_label = ttk.Label(self.table, text='Choose your GuildLevelTracker.lua file to load characters',
                                     style='Muted.TLabel', anchor='center', wraplength=400)
         self.empty_label.place(relx=.5, rely=.55, anchor='center')
         footer = ttk.Frame(shell, padding=(20, 0, 20, 14))
@@ -408,11 +420,54 @@ class TrackerWindow:
         options.grid(row=3, column=0, sticky='w')
         ttk.Checkbutton(options, text='Start at Windows sign-in', variable=self.startup_enabled,
                         command=self.toggle_startup).pack(side='left')
+        ttk.Button(options, text='WoW installation', command=self.choose_installation).pack(side='left', padx=8)
+        ttk.Button(options, text='About', command=lambda: messagebox.showinfo(PRODUCT_NAME, f'{PRODUCT_NAME} {VERSION}\nDevelopment candidate; compatibility verification pending.', parent=self.root)).pack(side='left')
         ttk.Button(options, text='Use existing credential folder', command=self.choose_profile).pack(side='left', padx=8)
         self.status_label = ttk.Label(footer, textvariable=self.status, image=self.icons['info'],
                                       compound='left', wraplength=1, foreground=muted)
         self.status_label.grid(row=2, column=0, sticky='ew', pady=(6, 0))
         self.status_label.bind('<Configure>', lambda e: self._wrap_to_width(self.status_label, e.width))
+
+    def choose_installation(self):
+        if self.busy:
+            return
+        try:
+            remembered = self.preferences.wow_root()
+            installations = discover_installations(remembered=remembered)
+        except (OSError, ValueError) as error:
+            self.status.set(f'Cannot detect WoW: {error}')
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title('Choose World of Warcraft installation')
+        dialog.transient(self.root)
+        dialog.columnconfigure(0, weight=1)
+        chosen = preselected(installations, remembered)
+        value = tk.StringVar(value=str(chosen.root) if chosen else '')
+        ttk.Label(dialog, text='Choose your WoW client folder. Addon compatibility still requires in-game verification.',
+                  wraplength=500).grid(row=0, column=0, padx=16, pady=12, sticky='w')
+        ttk.Combobox(dialog, textvariable=value, values=[str(item.root) for item in installations], width=65,
+                     state='readonly').grid(row=1, column=0, padx=16, sticky='ew')
+        feedback = tk.StringVar(value='No installation found. Use Browse.' if not installations else
+                                'Multiple installations found. Choose one.' if chosen is None else 'Installation found. Confirm to save.')
+        ttk.Label(dialog, textvariable=feedback, wraplength=500).grid(row=2, column=0, padx=16, pady=8, sticky='w')
+        actions = ttk.Frame(dialog)
+        actions.grid(row=3, column=0, padx=16, pady=12, sticky='e')
+        def browse():
+            folder = filedialog.askdirectory(parent=dialog, title='Choose folder containing WoW executable')
+            if folder:
+                value.set(folder)
+        def save():
+            try:
+                item = self.preferences.select_installation(value.get())
+            except (OSError, ValueError) as error:
+                feedback.set(str(error))
+                return
+            self.status.set(f'WoW installation selected: {item.root}. No game files changed.')
+            dialog.destroy()
+        ttk.Button(actions, text='Browse', command=browse).pack(side='left', padx=4)
+        ttk.Button(actions, text='Use this installation', command=save).pack(side='left', padx=4)
+        ttk.Button(actions, text='Cancel', command=dialog.destroy).pack(side='left', padx=4)
+        dialog.grab_set()
 
     def save_automatic(self):
         try:
@@ -498,13 +553,9 @@ class TrackerWindow:
         wow_root = Path(os.environ.get('WOW_LEVEL_TRACKER_WOW_ROOT', str(DEFAULT_WOW_ROOT)))
         example = expected_savedvariables_example(wow_root)
         if not path:
-            raise workflow.WorkflowError(
-                f'Choose the WoW SavedVariables file first. Expected, for example: {example}'
-            )
+            raise workflow.WorkflowError('Choose the WoW SavedVariables file first.')
         if not Path(path).is_file():
-            raise workflow.WorkflowError(
-                f'Saved file no longer exists. Use Browse to select it. Expected, for example: {example}'
-            )
+            raise workflow.WorkflowError('Saved file no longer exists. Use Browse to select GuildLevelTracker.lua. Example: ' + str(example))
         return read_file(Path(path))
 
     def choose_file(self):
@@ -546,13 +597,8 @@ class TrackerWindow:
             if self.saved_file.get():
                 self.status.set(f'Cannot read SavedVariables: {error}')
             self.counts.set('—   CHARACTERS')
-            wow_root = Path(os.environ.get('WOW_LEVEL_TRACKER_WOW_ROOT', str(DEFAULT_WOW_ROOT)))
-            example = expected_savedvariables_example(wow_root)
-            self.empty_label.configure(
-                text=(f'SavedVariables unavailable. Browse to choose the file again. Expected, for example: {example}'
-                      if self.saved_file.get() else
-                      f'Choose your GuildLevelTracker.lua file to load characters. Expected, for example: {example}')
-            )
+            self.empty_label.configure(text='SavedVariables unavailable. Browse to choose the file again.' if self.saved_file.get() else
+                                       'Choose your GuildLevelTracker.lua file to load characters. Example: ' + str(expected_savedvariables_example()))
             self.empty_label.place(relx=.5, rely=.55, anchor='center')
             self.action_buttons[0].state(['disabled'])
             self.action_buttons[1].state(['disabled'])
@@ -641,7 +687,7 @@ class TrackerWindow:
         def finish(result):
             self.refresh()
             if automatic and result['failed']:
-                return f"Automatic sync: {result['sent']} sent, {result['failed']} failed. Check connection/receiver; at most three attempts per snapshot. Use Sync enrolled to retry manually."
+                return f"Automatic sync: {result['sent']} sent, {result['failed']} failed. Retrying automatically; after three attempts, waiting five minutes."
             elif automatic:
                 self.synced_snapshot = text
                 self.retry_count = 0
@@ -764,12 +810,16 @@ class TrackerWindow:
                     self.last_mtime = stamp
                     self.retry_count = 0
                     self.retry_at = 0
+                now = time.monotonic()
+                if getattr(self, 'retry_count', 0) >= 3 and now >= self.retry_at:
+                    self.retry_count = 0
                 if (getattr(self, 'synced_snapshot', None) != text and
                         getattr(self, 'retry_count', 0) < 3 and
-                        time.monotonic() >= getattr(self, 'retry_at', 0)):
+                        now >= getattr(self, 'retry_at', 0)):
                     self.pending_snapshot = text
                     self.retry_count = getattr(self, 'retry_count', 0) + 1
-                    self.retry_at = time.monotonic() + (10, 30, 60)[self.retry_count - 1]
+                    delays = getattr(self, 'RETRY_INTERVALS', (10, 30, 300))
+                    self.retry_at = now + delays[self.retry_count - 1]
                     self.sync(automatic=True)
             except (OSError, ValueError, RuntimeError, workflow.WorkflowError) as error:
                 self.status.set(f'Automatic sync unavailable: {error}')
@@ -778,21 +828,44 @@ class TrackerWindow:
 
 def main():
     import sys
+    if sys.argv[1:] == ['--uninstall-options']:
+        from uninstall_options import main as uninstall_options
+        raise SystemExit(uninstall_options())
+    if sys.argv[1:] == ['--version']:
+        workflow.announce(VERSION)
+        return
+    onboarding = sys.argv[1:] == ['--onboard']
+    background = sys.argv[1:] == ['--background']
     if sys.argv[1:] == ['--check-ui']:
+        from immersive_client import ImmersiveWindow  # Verify frozen frontend imports without loading a real profile.
         root = tk.Tk()
         root.withdraw()
         root.update()
         root.destroy()
         return
-    if sys.argv[1:]:
+    if sys.argv[1:] and not onboarding and not background:
         workflow.main()
         return
     instance = SingleInstance()
     if not instance.acquire():
+        if not background:
+            from native_tray import request_open
+            request_open()
         return
     try:
         root = tk.Tk()
-        TrackerWindow(root)
+        from immersive_client import ImmersiveWindow
+        try:
+            window = ImmersiveWindow(root)
+        except (OSError, ValueError, RuntimeError):
+            messagebox.showerror(PRODUCT_NAME, 'The isolated product profile or Windows integration '
+                                 'could not be opened safely. Existing data was preserved.', parent=root)
+            root.destroy()
+            return
+        if onboarding:
+            window._schedule(250, window.setup_wizard)
+        elif background and window.tray is not None:
+            root.withdraw()
         root.mainloop()
     finally:
         instance.close()

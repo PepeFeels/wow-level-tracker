@@ -1,11 +1,17 @@
 """Assemble install-shaped local candidate ZIPs; never publish a GitHub release."""
 import argparse
 import hashlib
+import json
+import subprocess
+import sys
 from pathlib import Path
 import re
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'windows'))
+from product_version import VERSION as PRODUCT_VERSION
+from wow_detection import ordinary_path
 VERSION='0.1.0-beta'
 TAG='v'+VERSION
 EXE=Path('build/windows-beta/WoWForeverLevelTracker.exe')
@@ -82,11 +88,93 @@ def package(root=ROOT,output=None,exe_path=None):
     (output/'SHA256SUMS.txt').write_text('\n'.join(sums)+'\n',encoding='ascii')
     return output
 
+def package_source_verification(output, root=ROOT, files=None):
+    """Export current source bytes only; never package a live profile or prior binary.
+
+    The optional file list supports isolated packaging tests. Normal operation
+    derives the allowlist from tracked and nonignored untracked Git paths.
+    """
+    root, output = Path(root).resolve(), Path(output).absolute()
+    if output.exists() or not ordinary_path(output) or output.resolve().is_relative_to(root):
+        raise ValueError('Source verification output must be new and outside the repository')
+    metadata = {'kind': 'Windows installer verification source; no native acceptance claim'}
+    if files is None:
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(root), *args]).decode()
+        files = sorted(set(git('ls-files', '--cached', '--others', '--exclude-standard', '-z').split('\0')) - {''})
+        metadata.update({'branch': git('branch', '--show-current').strip(), 'commit': git('rev-parse','HEAD').strip(),
+                         'worktree_status': git('status','--short').splitlines()})
+    members, excluded = {}, []
+    folders = {'windows','receiver','tests','tools','addon','panel','docs','releases','installer','.github'}
+    top = {'AGENTS.md','README.md','CHANGELOG.md','requirements-panel.txt','.gitignore','.gitattributes'}
+    allowed_suffixes = {'.py','.ps1','.md','.json','.lock','.txt','.lua','.toc','.iss','.yml','.yaml'}
+    for name in sorted(set(files)):
+        path = Path(name)
+        if path.is_absolute() or '..' in path.parts or '\\' in name:
+            raise ValueError('Unsafe source path')
+        if (path.parts[0] not in folders and name not in top or
+                any(part in {'build','dist','__pycache__','.git','.aws','.venv','venv'} for part in path.parts) or
+                path.suffix == '.json' and name not in {'windows/build-dependencies.json','tools/preview_windows_gui_data.json','releases/v0.1.0-beta/release-readiness.json'} or
+                '.env' in name.casefold() or name.endswith('.before-autosync-fix') or
+                path.suffix not in allowed_suffixes and name not in top):
+            excluded.append(name)
+            continue
+        source = root/path
+        if not ordinary_path(source):
+            raise ValueError('Linked source input refused: ' + name)
+        data = _bytes(source)
+        data.decode('utf-8')
+        if b'\x00' in data:
+            raise ValueError('Binary source refused: ' + name)
+        for match in re.finditer(rb"""(?i)(?:token|secret|password|passwd|api_key|access_key)\s*[=:]\s*["']([^"'\n]{8,})["']""", data):
+            value = match.group(1)
+            if not (name.startswith('tests/') and value.startswith(b'SYNTHETIC_') or
+                    name == 'receiver/oauth_receiver.py' and value == b'https://discord.com/api/oauth2/token'):
+                raise ValueError('Unreviewed credential assignment in ' + name + '; value withheld')
+        for match in re.finditer(rb"""["']([A-Za-z0-9_-]{43,128})["']""",data):
+            value = match.group(1)
+            if not (re.fullmatch(rb'[0-9a-f]{64}',value) or value.startswith(b'SYNTHETIC_') or
+                    name in {'tools/preview_windows_gui_data.json','tools/package_local_candidates.py'} and value == b'show_error_and_let_user_choose_again_without_autoselection'):
+                raise ValueError('Unreviewed token-shaped literal in ' + name + '; value withheld')
+        if re.search(rb'WLT-DPAPI-v1:[A-Za-z0-9+/=]{20,}',data):
+            raise ValueError('Encrypted profile payload refused')
+        members[name] = data
+    required = {'AGENTS.md','CHANGELOG.md','requirements-panel.txt','.gitattributes','tools/verify_windows_candidate.ps1',
+                'tools/build_windows_beta.py','tools/build_windows_installer.py','tools/prepare_installer_fixtures.py',
+                'tools/run_client_regression.py','windows/product_version.py','windows/requirements-build.lock',
+                'windows/build-dependencies.json','installer/WoWForeverLevelTracker.iss',
+                'docs/WINDOWS-INSTALLER-VERIFICATION.md','tests/test_installer_safety.py'}
+    if not required.issubset(members):
+        raise ValueError('Missing verification dependencies: ' + ', '.join(sorted(required-set(members))))
+    # Existing copy tool expects a deploy directory, but no server configuration
+    # or deployment script belongs in the Windows test transfer.
+    members['deploy/TRANSFER-OMITTED.md'] = b'Server deployment/configuration excluded. No deployment is authorized.\n'
+    metadata['excluded_files'] = excluded
+    members['SOURCE-GIT.json'] = (json.dumps(metadata,indent=2)+'\n').encode()
+    members['FILES.sha256'] = ''.join(hashlib.sha256(data).hexdigest()+'  '+name+'\n'
+                                      for name,data in sorted(members.items())).encode('ascii')
+    output.mkdir(parents=True, exist_ok=False)
+    archive = output/f'WoWForeverLevelTracker-{PRODUCT_VERSION}-WindowsVerification.zip'
+    _write_zip(archive,members)
+    manifest = {'version': PRODUCT_VERSION, 'archive': archive.name, 'archive_bytes': archive.stat().st_size,
+                'archive_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+                'files': {name: {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)} for name,data in sorted(members.items())},
+                'excluded_files': excluded}
+    (output/'MANIFEST.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+    (output/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'
+                                               for p in (archive,output/'MANIFEST.json')),encoding='ascii')
+    return output
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--exe',type=Path)
+    p.add_argument('--source-verification',action='store_true',help='Source-only installer test transfer to a NEW external directory; no EXE required')
     args=p.parse_args()
+    if args.source_verification:
+        if args.exe:p.error('--exe cannot be used with --source-verification')
+        print('Source verification package:',package_source_verification(args.output))
+        return
     result=package(output=args.output,exe_path=args.exe)
     print('Local candidate packages created:',result)
     print('Not published. Real OAuth and addon compatibility remain unverified.')

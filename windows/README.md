@@ -1,41 +1,37 @@
-# Windows client SavedVariables selection — Build 7 candidate
+# Windows client 0.2.0 — Version 2 development
 
-The permanent default installation root is:
+For the new Immersive Classic entry point and changed defaults, use
+[Issue #15 development and acceptance](../docs/ISSUE-15-IMMERSIVE-CLASSIC.md).
+It documents the owned profile, Credential Manager, tray, setup, opt-in cleanup,
+standard WLTTest verification and native release blockers. The path-selection
+and earlier ver2 notes below describe legacy behavior.
 
-```text
-C:\Program Files (x86)\World of Warcraft\_forever_
-```
+Branch: `ver2`. Not production; native installer acceptance is pending.
+Use the [installation guide](../docs/INSTALLATION-0.2.0-SV.md) and
+[isolated Windows build/test procedure](../docs/WINDOWS-INSTALLER-VERIFICATION.md).
+The GUI starts with an empty SavedVariables path for a fresh profile, restores
+only an explicit saved selection, and keeps the private receiver editor collapsed.
+Credentials use per-user Windows DPAPI. Autostart and automatic sync are opt-in.
+Autosync checks every five seconds and pauses five minutes after three failures
+before retrying unchanged content. WoW must write a new snapshot for new levels
+to be available. Closing the window exits the app.
 
-The selector looks only under:
+## Legacy date-based path selection (test-only module)
 
-```text
-<WoW Forever root>\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua
-```
+The isolated install_selection.py module selects a path only. It does not
+read game data, send HTTP requests, read credentials, or modify clients.
 
-The selected WoW Forever root can be overridden with
-`WOW_LEVEL_TRACKER_WOW_ROOT`. To choose an exact account file, set
-`WOW_LEVEL_TRACKER_LUA_PATH`. The exact-file override takes precedence over
-account discovery.
+- Through 2026-11-02, automatic mode picks _classic_beta_.
+- On 2026-11-03, automatic mode stops intentionally.
+- From 2026-11-04, automatic mode picks _forever_.
+- Dates are evaluated in Europe/Stockholm.
+- WOW_LEVEL_TRACKER_MODE=beta or forever overrides date for supervised testing.
+- WOW_LEVEL_TRACKER_LUA_PATH overrides the full file path.
+- WOW_LEVEL_TRACKER_WOW_ROOT overrides the World of Warcraft root folder.
+- If multiple SavedVariables files exist in the selected installation,
+  selection stops instead of guessing.
 
-If no file exists, the client reports the expected path and suggests checking
-that the addon has saved data after a clean logout. If more than one account
-file exists, selection stops rather than guessing; choose the intended file
-explicitly with `WOW_LEVEL_TRACKER_LUA_PATH`.
-The GUI's Browse dialog starts in the standard account directory when it
-exists, and users can browse to another installation or select an exact file.
+On Windows, Python may need the tzdata package for zoneinfo support.
+Tests inject dates and use synthetic files.
 
-The selector only chooses a path. It does not read credentials, change game
-files, or send HTTP requests. The Build 7 candidate changes no authentication,
-credential, sync, or API behavior.
-
-Read-only preview from the candidate root:
-
-```powershell
-py windows/check_installation.py
-py windows/check_installation.py --wow-root 'D:\Games\World of Warcraft\_forever_'
-py windows/check_installation.py --lua-path 'D:\Games\World of Warcraft\_forever_\WTF\Account\<account name>\SavedVariables\GuildLevelTracker.lua'
-```
-
-The alternate root must point to the WoW installation directory that contains
-`WTF`, normally its `_forever_` directory. The exact-file option can select a
-file from any installation or account without searching other accounts.
+Not yet connected to the live client. Integrate only after full migration tests.

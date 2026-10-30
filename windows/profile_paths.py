@@ -14,3 +14,4 @@ def build7_profile_path(environ=None, *, home=None):
         return path
     local = env.get("LOCALAPPDATA") or str(Path(home or Path.home()) / "AppData" / "Local")
     return Path(local) / "WoWLevelTracker" / "Build7"
+

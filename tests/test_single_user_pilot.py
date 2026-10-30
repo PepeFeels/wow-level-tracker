@@ -27,11 +27,17 @@ class PilotConfigTests(unittest.TestCase):
     def test_missing_policy_stops_entrypoint_before_database_or_listener(self):
         import tempfile
         with tempfile.TemporaryDirectory() as folder:
+            credentials=Path(folder)/'credentials';credentials.mkdir()
+            (credentials/'oauth-client-secret').write_text('SYNTHETIC_SECRET',encoding='ascii')
+            (credentials/'membership-bot-token').write_text('SYNTHETIC_BOT_TOKEN',encoding='ascii')
             db=Path(folder)/'must-not-be-created.db'
             environment={**os.environ,'PYTHONDONTWRITEBYTECODE':'1',
-                'WLT_DISCORD_CLIENT_ID':'111','WLT_DISCORD_CLIENT_SECRET':'SYNTHETIC_SECRET',
+                'CREDENTIALS_DIRECTORY':str(credentials),
+                'WLT_DISCORD_CLIENT_ID':'111',
                 'WLT_DISCORD_GUILD_ID':'456','WLT_RECEIVER_ORIGIN':'http://127.0.0.1:18868',
                 'WLT_DISCORD_REDIRECT_URI':'http://127.0.0.1:18868/oauth/callback'}
+            environment.pop('WLT_DISCORD_CLIENT_SECRET',None)
+            environment.pop('WLT_DISCORD_BOT_TOKEN',None)
             environment.pop('WLT_ALLOWED_DISCORD_USER_IDS',None)
             result=subprocess.run([sys.executable,'-B','-m','receiver.oauth_receiver','--db',str(db),
                 '--port','18868','--loopback-test'],env=environment,capture_output=True,text=True,timeout=5)
@@ -39,6 +45,18 @@ class PilotConfigTests(unittest.TestCase):
             self.assertFalse(db.exists())
             self.assertNotIn('SYNTHETIC_SECRET',result.stdout+result.stderr)
             self.assertNotIn('Traceback',result.stdout+result.stderr)
+
+    def test_systemd_credentials_are_read_from_private_directory_only(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            credentials=Path(folder)
+            (credentials/'oauth-client-secret').write_text('SYNTHETIC_SECRET',encoding='ascii')
+            (credentials/'membership-bot-token').write_text('SYNTHETIC_BOT_TOKEN',encoding='ascii')
+            with patch.dict(os.environ,{'CREDENTIALS_DIRECTORY':folder,
+                    'WLT_DISCORD_CLIENT_SECRET':'ENVIRONMENT_MUST_NOT_BE_USED'}):
+                self.assertEqual(o.systemd_credential('oauth-client-secret'),'SYNTHETIC_SECRET')
+                self.assertEqual(o.systemd_credential('membership-bot-token'),'SYNTHETIC_BOT_TOKEN')
+                with self.assertRaises(ValueError):o.systemd_credential('unknown')
 
 class PilotAuthorizationTests(unittest.TestCase):
     def setUp(self):

@@ -1,0 +1,67 @@
+name: Windows installer development candidate
+on:
+  workflow_dispatch:
+    inputs:
+      inno_compiler_sha256:
+        description: Independently approved SHA-256 of runner ISCC.exe (no automatic compiler installation)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Locate approved compiler
+        shell: pwsh
+        env:
+          APPROVED_COMPILER_SHA256: ${{ inputs.inno_compiler_sha256 }}
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $compiler)) { throw 'BLOCKED: approved Inno Setup compiler is not provisioned' }
+          if ((Get-FileHash -LiteralPath $compiler -Algorithm SHA256).Hash -ne $env:APPROVED_COMPILER_SHA256) { throw 'Compiler checksum mismatch' }
+          "WLT_ISCC=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Full source regression in separate test environment
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\wlt-regression"
+          if ($LASTEXITCODE) { throw 'Regression venv failed' }
+          $testPython = "$env:RUNNER_TEMP\wlt-regression\Scripts\python.exe"
+          & $testPython -m pip install -r requirements-panel.txt
+          if ($LASTEXITCODE) { throw 'Regression dependencies failed' }
+          & $testPython tools/run_client_regression.py --output build/full-regression
+          if ($LASTEXITCODE) { throw 'Full source regression failed' }
+      - name: Build and test native EXE
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\wlt-build"
+          if ($LASTEXITCODE) { throw 'Build venv failed' }
+          $buildPython = "$env:RUNNER_TEMP\wlt-build\Scripts\python.exe"
+          & $buildPython -m pip install --require-hashes --only-binary=:all: -r windows/requirements-build.lock
+          if ($LASTEXITCODE) { throw 'Locked build dependencies failed' }
+          "WLT_BUILD_PYTHON=$buildPython" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & $buildPython -I -B tools/build_windows_beta.py --expected-python 3.12.10
+          if ($LASTEXITCODE) { throw 'Native EXE build/acceptance failed' }
+      - name: Compile unsigned development installer
+        shell: pwsh
+        env:
+          APPROVED_COMPILER_SHA256: ${{ inputs.inno_compiler_sha256 }}
+        run: |
+          & $env:WLT_BUILD_PYTHON tools/build_windows_installer.py --candidate build/windows-beta/WoWForeverLevelTracker.exe --evidence build/windows-beta-work/provenance.json --compiler "$env:WLT_ISCC" --compiler-sha256 "$env:APPROVED_COMPILER_SHA256" --output dist/windows-installer-candidate
+          if ($LASTEXITCODE) { throw 'Installer compilation failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-installer-development-evidence
+          path: |
+            build/full-regression/
+            build/windows-beta-work/
+            build/windows-beta/
+            dist/windows-installer-candidate/
+          if-no-files-found: warn
+          retention-days: 7

@@ -44,23 +44,26 @@ class StartupTests(unittest.TestCase):
         self.startup.disable()
         self.assertFalse(self.startup.enabled())
 
-    def test_build7_autostart_does_not_replace_build6_value(self):
-        legacy_name = 'WoWForeverLevelTracker'
-        legacy_command = 'C:\\Build6\\WoWForeverLevelTracker.exe'
-        self.values[legacy_name] = (legacy_command, self.registry.REG_SZ)
+    def test_product_autostart_does_not_replace_build7_value(self):
+        legacy = 'WoWForeverLevelTrackerBuild7'
+        self.values[legacy] = ('C:\\SyntheticBuild7\\tracker.exe', self.registry.REG_SZ)
         self.startup.enable()
-        self.assertEqual(self.values[legacy_name], (legacy_command, self.registry.REG_SZ))
-        self.assertEqual(list(self.values), [legacy_name, VALUE])
+        self.assertEqual(self.values[legacy][0], 'C:\\SyntheticBuild7\\tracker.exe')
+        self.assertEqual(set(self.values), {legacy, VALUE})
 
-    def test_default_install_root_is_separate_from_build6(self):
-        with tempfile.TemporaryDirectory() as temp, patch.dict(
-                os.environ, {'LOCALAPPDATA': temp}):
+    def test_foreign_generic_startup_entry_cannot_be_replaced(self):
+        before = ('C:\\SyntheticBuild6\\tracker.exe', self.registry.REG_SZ)
+        self.values[VALUE] = before
+        with self.assertRaisesRegex(ValueError, 'preserved'):
+            self.startup.enable()
+        self.assertEqual(self.values[VALUE], before)
+        self.registry.SetValueEx.assert_not_called()
+
+    def test_default_product_install_root_is_separate_from_build7(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'LOCALAPPDATA': folder}):
             startup = Startup(registry=self.registry)
-            self.assertEqual(
-                startup.install_root,
-                (Path(temp) / 'Programs' / 'WoWForeverLevelTracker' / 'Build7').resolve(),
-            )
-
+            self.assertEqual(startup.install_root, (Path(folder) / 'Programs' / 'WoWForeverLevelTracker').resolve())
+            self.assertNotEqual(startup.install_root, (Path(folder) / 'Programs' / 'WoWForeverLevelTracker' / 'Build7').resolve())
     def test_missing_or_unverified_exe_never_writes(self):
         self.exe.unlink()
         with self.assertRaises(ValueError):
@@ -76,6 +79,22 @@ class StartupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.startup.enable()
         self.registry.SetValueEx.assert_not_called()
+
+    def test_disable_preserves_entry_redirected_to_another_installation(self):
+        self.values[VALUE] = ('"C:\\SyntheticFallback\\tracker.exe"', self.registry.REG_SZ)
+        self.startup.disable()
+        self.assertIn(VALUE, self.values)
+        self.registry.DeleteValue.assert_not_called()
+
+    def test_background_startup_exact_command_and_argument_allowlist(self):
+        hidden = Startup(self.exe, registry=self.registry, install_root=self.folder, arguments=('--background',))
+        hidden.enable()
+        self.assertTrue(hidden.enabled())
+        self.assertTrue(self.values[VALUE][0].endswith(' --background'))
+        hidden.disable()
+        self.assertNotIn(VALUE, self.values)
+        with self.assertRaises(ValueError):
+            Startup(self.exe, arguments=('--arbitrary',))
 
     def test_moved_installation_replaces_stale_entry(self):
         self.startup.enable()

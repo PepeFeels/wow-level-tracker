@@ -1,5 +1,23 @@
 # Product decisions
 
+## 2026-10-30 — v1.1.0 development handoff
+
+- Created local `feature/v1.1.0` from the clean `fix/issue-15-formatting`
+  branch as requested. This authorizes local development and commits only; no
+  push, merge, release, service/panel change, or Build 7 replacement follows.
+- Keep the authoritative product version at 0.2.0 until the actual v1.1.0
+  acceptance gates pass. Do not label an unbuilt artifact 1.1.0 or infer
+  staging/game/install acceptance from source code or historical CI evidence.
+- The current environment cannot execute its Windows Store `python.exe`/
+  `py.exe` stubs, and has no discoverable `ISCC.exe`. Native build, test and
+  installer work is **BLOCKED — MANUAL VERIFICATION REQUIRED** pending a
+  provisioned, isolated Windows environment and independently verified Inno
+  compiler. Staging OAuth/receiver credentials and disposable game fixtures are
+  also unavailable; never substitute production services or real user data.
+- Root README and Swedish installation handoff were updated to state the real
+  status and required user flow. GuildOS remains outside product ownership and
+  all installer operations.
+
 ## Native development candidate passes; RC remains blocked
 
 - Windows native/frozen run 41098194825 at remote 7e8795f passed with CPython

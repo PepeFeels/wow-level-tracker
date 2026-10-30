@@ -3,8 +3,9 @@
 ## Current state
 
 - Version: **0.2.0 — development foundations; milestone not accepted on Windows**.
-- Branch: `feature/issue-15-immersive-classic`, isolated from preserved `ver2`;
-  application 0.2.0, under development, not production.
+- Branch: `feature/v1.1.0`, created locally from `fix/issue-15-formatting` on
+  2026-10-30. This is a development target, not a claim that the product is
+  already version 1.1.0 or ready for ordinary users.
 - Baseline: `64dbefa3491f280a2de8426202e412d1e5f522f2`.
 - Target: 1.1.0 only after automated, native/manual and publication gates pass.
 - Latest task authorizes this isolated development branch and a draft PR for
@@ -163,6 +164,23 @@ synthetic preservation fixtures. See
 GitHub dispatch blockers, exact local commands and the acceptance matrix.
 No native build, installation or acceptance has been executed in this session.
 Forward upgrade/Build 7 migration is not implemented or inferred from reinstall.
+
+## v1.1.0 development session — 2026-10-30
+
+- The requested local branch `feature/v1.1.0` was created from the clean
+  `fix/issue-15-formatting` head. `main` was not changed.
+- Replaced the stale root README with an accurate product/status overview and
+  added `docs/INSTALLATION-1.1.0-SV.md`. These documents describe intended use
+  and acceptance; they do not represent a built installer or passed tests.
+- No native build or regression could run in this environment: `py.exe` and
+  `python.exe` are Windows Store stubs that Windows refuses to execute, and no
+  `ISCC.exe` was found in PATH. Existing historical evidence remains historical.
+- No verified Inno Setup compiler/hash, approved staging OAuth/test receiver,
+  isolated Windows account/VM, or live Forever test client is available here.
+  Installer creation, staging Discord and panel verification, login/reboot,
+  upgrade/repair/uninstall and game compatibility therefore remain
+  **BLOCKED — MANUAL VERIFICATION REQUIRED**. No product version bump is made
+  until the persistent release gates have actual passing evidence.
 The currently prepared path requires the separate WLTInstallerTest account/VM.
 
 ## Next engineering action

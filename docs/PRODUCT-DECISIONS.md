@@ -1,5 +1,22 @@
 # Product decisions
 
+## Native development candidate passes; RC remains blocked
+
+- Windows native/frozen run 41098194825 at remote 7e8795f passed with CPython
+  3.12.10 and locked packages, including actual Credential Manager smoke and
+  original strict GUI tests. Windows full-source run 41098194641 passed 356
+  tests with 8 optional skips and no failures. No test relaxation was needed.
+- Hosted display was temporarily changed from 1024x768 to supported 1680x1050
+  and restored. This validates the environment diagnosis. 8.3 canonical paths
+  and pinned LF checkout bytes were also verified on Windows.
+- A development EXE/evidence artifact exists (12997930637, 41098194825), not a
+  Setup installer or accepted RC. Its ZIP SHA-256 is in the Issue #15 audit.
+  Source/frozen CI cannot substitute for real standard-account install, uninstall,
+  autostart/reboot, genuine upgrade, staging Discord or authentic game testing.
+- Stop at the actual external gates: approved ISCC/hash and isolated execution
+  access, staging OAuth resources, signing identity/trust/feed contract. Do not
+  manufacture an updater trust root or production-release approval.
+
 ## Windows CI findings for draft #16
 
 - GitHub connector publication succeeded without shell SSH. Remote main and

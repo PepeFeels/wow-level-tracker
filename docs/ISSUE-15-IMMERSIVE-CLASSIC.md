@@ -34,11 +34,11 @@ not mean Windows acceptance, real Discord validation or release approval.
 | Requirement | Implementation/evidence | Remaining gate |
 |---|---|---|
 | Classic Navy, Overview/Settings/About | Separate `ImmersiveWindow` entry point, exact palette, General/Synchronization/Appearance/Diagnostics, table renderer, 1100x720 default and 850x560 minimum | Native geometry/readability/accessibility at 100–225%; Cinzel is used when installed, is not bundled and requires an approved redistributable font asset |
-| Existing GUI correction | Two requested table rows, empty receiver error row hidden; original strict native geometry/row assertions retained | Earlier reported 1092x718 and row clipping need native rerun and desktop/maxsize metrics |
+| Existing GUI correction | Two requested table rows, empty receiver error row hidden; original strict native geometry/row assertions retained and passed in hosted Windows CI | The WLTTest VM needs a sufficiently large actual desktop; real Win11 visual review remains |
 | Tray and lifecycle | Win32 shield/W status icon; double click/keyboard open, Open/Exit menu, X hides only with a working tray, manual second launch requests Open, taskbar restart recovery | Native interactive desktop, Explorer restart, logout/login/reboot and no duplicate instances |
 | Autostart default ON | Default-checked per-user installer task uses `--background`; existing foreign/fallback registration and explicit disable on repair preserved | Native Inno compile and actual login/reboot. Portable/source runs do not register startup |
 | Setup wizard | Discord → file → register; explicit preview/confirmation, saved step and resume, completion validates session/file/local acknowledged registration | Interactive staging OAuth, cancellation/restart/error/DPI acceptance |
-| Credentials/settings | New owned `%LOCALAPPDATA%\WoWForeverLevelTracker` root; primary generic Windows Credential Manager storage, bounded payloads, logout tombstones; existing DPAPI read-only fallback only in explicitly selected receiver-bound profile | Real Credential Manager/frozen test in an interactive logon session. Windows network-only logons may have no credential set; no insecure fallback is added |
+| Credentials/settings | New owned `%LOCALAPPDATA%\WoWForeverLevelTracker` root; primary generic Windows Credential Manager storage, bounded payloads, logout tombstones; native and frozen roundtrip passed in CI; existing DPAPI read-only fallback only in explicitly selected receiver-bound profile | Actual WLTTest interactive logon. Windows network-only logons may have no credential set; no insecure fallback is added |
 | Autosync default ON | Fresh profile only; two observations ≥2s apart; exact observed content dispatched, safe parser, changed-record deduplication, manual sync works when automatic is off | Native file replacement/game-save behavior, network recovery and sleep/resume |
 | Last successful sync and diagnostics | Per-receiver UTC last-success only after a fully successful actual send; skips/partial failures never invent success; 100 fixed-field events, bounded reads and atomic writes | Native persistence and disk-error acceptance |
 | Network/auth | Verified HTTPS and no redirects, 10s socket timeout and 30s receive deadline, 5/15/45s automatic backoff plus jitter, Retry-After pause, no repeated permanent token/payload errors | DNS/open timeout is still subject to OS resolver behavior; real TLS/offline/rate-limit tests needed |
@@ -66,6 +66,36 @@ This is additive to the existing receiver; no migration or production request
 is executed. Session renewal is not in the existing API and is not guessed.
 
 ## Test evidence
+
+### Latest Windows CI — fixes verified, installer acceptance still pending
+
+- Remote code checkpoint `7e8795f`, local code checkpoint `c6d879f`.
+  [Native development run 41098194825](https://github.com/PepeFeels/wow-level-tracker/actions/runs/41098194825)
+  **passed**, using CPython 3.12.10 and the exact locked dependency set.
+  Required native tests passed without skips, then freezing, DPAPI/Credential
+  Manager runtime smoke, frontend import/UI smoke and frozen integration passed.
+  This proves a development EXE exists, not that Setup/install/upgrade passed.
+- [Windows preview/full source run 41098194641](https://github.com/PepeFeels/wow-level-tracker/actions/runs/41098194641)
+  **356 tests, 348 passed, 8 optional Lua/frozen-source skips, zero failures/errors**.
+  Original strict geometry/row tests and new 100–225% DPI matrix passed.
+- Real hosted desktop log: **1024x768 → 1680x1050 → restored 1024x768**.
+  Root cause was a too-small real desktop, not a need to override wm limits.
+  Canonical-path and exact LF-payload regressions also passed on Windows.
+- [Development EXE and evidence ZIP](https://github.com/PepeFeels/wow-level-tracker/actions/runs/41098194825/artifacts/12997930637),
+  **12,282,417 bytes**, expires **2026-11-06**. ZIP SHA-256:
+  `a7202ae34a23360cf80533c94b1ca7b110da932952d218207741366c9d056c34`.
+  Contains `windows-beta/WoWForeverLevelTracker.exe`, `windows-beta/SHA256SUMS.txt`,
+  native/frozen logs and `windows-beta-work/provenance.json`. This is the ZIP
+  checksum, not a claim of the individual EXE digest; read and verify that digest
+  from the included checksum/provenance before using the EXE in the isolated VM.
+  The archive is not a Setup package and does not by itself include an installed
+  addon beside the EXE. The Inno builder stages those assets from verified source.
+- Real WLTTest installation, uninstall choices, autostart login/reboot, genuine
+  forward upgrade, staging Discord, signed application updater/feed and authentic
+  Forever behavior remain **BLOCKED — MANUAL VERIFICATION REQUIRED**. No Inno
+  Setup binary was compiled and no production resource was changed.
+
+The earlier run records below are retained as failure/correction evidence.
 
 - PR #16: https://github.com/PepeFeels/wow-level-tracker/pull/16, initially
   published at remote 8214b04. GitHub Linux+Lua run 41094647852 executed
@@ -182,8 +212,9 @@ to simulate upgrade. A new verified genuine version is needed for forward upgrad
 
 ## Release/rollback gates
 
-No installer or new EXE is ready from this work. The source ZIP is a test handoff,
-not an installation candidate. Retain old build evidence, Build 7 and its separate
+No Setup installer is ready from this work. A native development EXE now exists
+in the linked CI artifact, with provenance and checksum. The source ZIP is a test
+handoff, not an installation candidate. Retain old build evidence, Build 7 and its separate
 profile/startup. Do not migrate, copy or delete game SavedVariables.
 Addon transactions retain their own exact-file backups; incomplete rollback
 reports the backup path and refuses to overwrite concurrent external changes.

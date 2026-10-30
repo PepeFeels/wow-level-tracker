@@ -2,9 +2,10 @@
 
 **Immersive Classic development — Issue #15.** Current work is on
 `feature/issue-15-immersive-classic`, application version **0.2.0**.
-The source implements the new Classic Navy shell and isolated workflows, but
-native Windows acceptance and signed application updates are still blocked.
-There is **no verified release candidate or installer** from this work.
+The Classic Navy shell and isolated workflows now pass Windows development CI,
+including the locked native EXE build and frozen checks. Installer acceptance
+and signed application updates are still blocked. There is **no verified release
+candidate or Setup installer** from this work.
 See the [requirement/test/Windows handoff matrix](docs/ISSUE-15-IMMERSIVE-CLASSIC.md).
 The Version 2 and beta notes below are historical and do not establish readiness
 of this new entry point. No production release or deployment is authorized.

@@ -19,9 +19,10 @@ coverage, external blockers and native acceptance handoff are in
 Classic Navy shell, tray implementation, Credential Manager integration, setup,
 stable-write observation, sync diagnostics, explicit acknowledged unregister,
 addon transactions and opt-in uninstall cleanup have source implementations.
-They are not native acceptance. Signed/channel-aware application updating is
+They are not install acceptance. Native EXE build and frozen development checks
+now pass in Windows CI. Signed/channel-aware application updating is
 not implemented pending approved trust/signing/feed resources. Cinzel is not
-bundled. No verified EXE/Setup or RC has been produced. Earlier milestone rows
+bundled. No verified Setup or RC has been produced. Earlier milestone rows
 below remain historical planning and must not override this Issue #15 audit.
 
 Existing: Tk GUI, per-receiver profile reuse, DPAPI, OAuth/enrollment,
@@ -51,6 +52,16 @@ builder; manual-only Windows candidate CI; targeted detection/installer tests.
 | 1.1.0 | All release criteria including real game/Discord/sync/reboot/update checks and publication approval. |
 
 ## Test status
+
+Latest Windows CI is **green**: native build/frozen acceptance run 41098194825,
+CPython 3.12.10 and locked dependencies. Windows full-source preview run
+41098194641: **356 run, 348 passed, 8 optional skips, zero failures/errors**.
+Strict original GUI tests and new high-DPI matrix passed after canonical path,
+LF checkout and temporary hosted-desktop fixes. Desktop restoration was verified.
+A native EXE/evidence ZIP is linked with its checksum in the Issue #15 audit.
+There is no Setup installer yet. WLTTest install/uninstall/login/upgrade, real
+staging Discord, signed updater and Forever acceptance remain blocked. Records
+below retain the preceding failed/pending phases rather than overriding this result.
 
 PR #16 is open as draft. Initial GitHub Linux+Lua CI: **352 run, 333 passed,
 19 skips, zero failures/errors**. Initial Windows preview CI failed (45

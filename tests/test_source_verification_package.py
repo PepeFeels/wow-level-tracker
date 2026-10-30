@@ -17,7 +17,7 @@ class VerificationPackageTests(unittest.TestCase):
         # Include all maintained source fixtures and no local runtime/build state.
         return [p.relative_to(ROOT).as_posix() for folder in ('windows','receiver','tests','tools','addon','panel','docs','releases','installer','.github')
                 for p in (ROOT/folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts
-                and not p.name.endswith('.before-autosync-fix')] + ['AGENTS.md','README.md','CHANGELOG.md','requirements-panel.txt','.gitignore']
+                and not p.name.endswith('.before-autosync-fix')] + ['AGENTS.md','README.md','CHANGELOG.md','requirements-panel.txt','.gitignore','.gitattributes']
 
     def test_source_archive_reproducible_and_manifest_matches_every_member(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -31,6 +31,7 @@ class VerificationPackageTests(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(z.read(name)).hexdigest(),entry['sha256'])
                     self.assertFalse(name.endswith(('.exe','.dpapi','.db','.env','.before-autosync-fix')))
                 self.assertIn('AGENTS.md',z.namelist())
+                self.assertIn('.gitattributes',z.namelist())
                 self.assertIn('tools/verify_windows_candidate.ps1',z.namelist())
                 self.assertNotIn('deploy/pilot/install-isolated-oauth-pilot.sh',z.namelist())
 

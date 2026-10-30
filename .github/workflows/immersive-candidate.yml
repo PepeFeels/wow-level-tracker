@@ -50,7 +50,7 @@ jobs:
       - name: Required native tests, freeze and frozen acceptance
         shell: pwsh
         run: |
-          & $env:WLT_BUILD_PYTHON -I -B tools/build_windows_beta.py --expected-python 3.12.10
+          & $env:WLT_BUILD_PYTHON -I -B tools/windows_test_desktop.py --action native --python $env:WLT_BUILD_PYTHON
           if ($LASTEXITCODE) { throw 'Native development candidate blocked; retain logs. Never waive a required skip/failure.' }
       - uses: actions/upload-artifact@v4
         if: always()

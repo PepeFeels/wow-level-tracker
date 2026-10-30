@@ -837,6 +837,7 @@ def main():
     onboarding = sys.argv[1:] == ['--onboard']
     background = sys.argv[1:] == ['--background']
     if sys.argv[1:] == ['--check-ui']:
+        from immersive_client import ImmersiveWindow  # Verify frozen frontend imports without loading a real profile.
         root = tk.Tk()
         root.withdraw()
         root.update()

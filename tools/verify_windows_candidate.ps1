@@ -39,7 +39,7 @@ foreach ($folder in @('windows','receiver','tests','tools','addon','panel','depl
     & robocopy (Join-Path $Source $folder) (Join-Path $destination $folder) /E /XD __pycache__ /XF '*.pyc' '*.dpapi' /NFL /NDL /NJH /NJS
     if ($LASTEXITCODE -ge 8) { throw "Source copy failed: $folder ($LASTEXITCODE)" }
 }
-foreach ($name in @('requirements-panel.txt','CHANGELOG.md','AGENTS.md','README.md','.gitignore')) {
+foreach ($name in @('requirements-panel.txt','CHANGELOG.md','AGENTS.md','README.md','.gitignore','.gitattributes')) {
     Copy-Item -LiteralPath (Join-Path $Source $name) -Destination $destination
 }
 Push-Location $destination

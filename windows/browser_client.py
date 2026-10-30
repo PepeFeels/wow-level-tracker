@@ -300,6 +300,17 @@ def check_runtime():
         save_vault(path,data)
         if load_vault(path)!=data or b'WLT_RUNTIME_TEST_ONLY' in path.read_bytes():
             raise WorkflowError('DPAPI smoke check failed')
+        from credential_manager import CredentialStore, NativeCredentials, target
+        native = NativeCredentials()
+        store = CredentialStore(native)
+        credential_path = Path(folder) / 'oauth_session.dpapi'
+        try:
+            store.save(credential_path, {'synthetic': 'SYNTHETIC_FROZEN_CREDENTIAL_CHECK'})
+            if (store.load(credential_path) != {'synthetic': 'SYNTHETIC_FROZEN_CREDENTIAL_CHECK'} or
+                    credential_path.exists()):
+                raise WorkflowError('Credential Manager smoke check failed')
+        finally:
+            native.delete(target(credential_path))
 
 
 def main():
@@ -308,7 +319,7 @@ def main():
         try:check_runtime()
         except (WorkflowError,OSError,ValueError,RuntimeError,webbrowser.Error):
             raise SystemExit('Windows runtime check failed') from None
-        announce('Windows DPAPI, timezone data and browser-controller resolution passed.')
+        announce('Windows DPAPI, Credential Manager, timezone data and browser-controller resolution passed.')
         return
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--api',required=True,help='Explicit receiver origin; no default')

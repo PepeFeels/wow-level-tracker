@@ -1,5 +1,22 @@
 # Product decisions
 
+## Windows CI findings for draft #16
+
+- GitHub connector publication succeeded without shell SSH. Remote main and
+  protected release/service trees were verified unchanged. Draft #16 is not RC
+  acceptance. CI supplied real native evidence: Linux+Lua passes; Windows
+  candidate stops on failures before freeze.
+- Resolve remembered paths only after link/reparse rejection, matching the
+  canonical installation roots. Tests compare canonical fixture identities,
+  including an alias regression. Do not weaken the selection contract.
+- Pin exact LF source/payload bytes using .gitattributes; never normalize unknown
+  installed addon bytes before checking ownership/hash. Include attributes in
+  the source verification package and Windows source transfer.
+- Strict GUI tests need a large enough real desktop. Only the disposable
+  GitHub-hosted runner may temporarily choose a supported mode and restore it;
+  no persistent registry flag/admin/network changes, no wm maxsize workaround
+  and no assertion relaxation. Unsupported display support is a real blocker.
+
 ## Issue #15 — isolated Immersive Classic development
 
 - User explicitly requested Issue #15 as primary spec, isolated branch, staged

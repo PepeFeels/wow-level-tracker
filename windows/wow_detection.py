@@ -125,7 +125,13 @@ def discover_installations(roots=None, *, remembered=None, registry_paths=None):
 def preselected(installations, remembered=None):
     if remembered:
         chosen = Path(remembered).absolute()
-        for item in installations:
-            if item.root == chosen:
-                return item
+        if ordinary_path(chosen):
+            try:
+                chosen = chosen.resolve(strict=True)
+            except OSError:
+                pass
+            else:
+                for item in installations:
+                    if item.root == chosen:
+                        return item
     return installations[0] if len(installations) == 1 else None

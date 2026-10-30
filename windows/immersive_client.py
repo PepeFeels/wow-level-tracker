@@ -22,6 +22,7 @@ from wow_detection import ordinary_path
 from wow_detection import discover_installations
 from windows_startup import Startup
 from profile_data import ensure_owned
+from product_version import VERSION
 import browser_client as workflow
 
 NAVIGATION = ('Overview', 'Settings', 'About')
@@ -60,7 +61,11 @@ class ImmersiveWindow(TrackerWindow):
         self.observer = StableSnapshot()
         super().__init__(root)
         self.startup = Startup(arguments=('--background',))
-        self.startup_enabled.set(self.startup.enabled())
+        try:
+            self.startup_enabled.set(self.startup.enabled())
+        except OSError:
+            self.startup_enabled.set(False)
+            self.status.set('Autostart status unavailable; the application remains usable.')
         self.tray = None
         try:
             from native_tray import TrayIcon
@@ -193,7 +198,7 @@ class ImmersiveWindow(TrackerWindow):
                   wraplength=420).pack(anchor='w', pady=8)
         self.about_page = ttk.Frame(self.root, padding=24)
         ttk.Label(self.about_page, text='WoW Forever Level Tracker', style='Heading.TLabel').pack(anchor='w')
-        ttk.Label(self.about_page, text='Immersive Classic • 0.2.0 development\n'
+        ttk.Label(self.about_page, text=f'Immersive Classic • {VERSION} development\n'
                   'Windows acceptance and signed updates are pending.', wraplength=420).pack(anchor='w', pady=12)
         self.root.bind('<Alt-o>', lambda e: self.show_page('Overview'))
         self.root.bind('<Alt-s>', lambda e: self.show_page('Settings'))

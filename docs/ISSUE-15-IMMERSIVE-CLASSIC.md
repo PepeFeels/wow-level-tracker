@@ -67,6 +67,35 @@ is executed. Session renewal is not in the existing API and is not guessed.
 
 ## Test evidence
 
+- PR #16: https://github.com/PepeFeels/wow-level-tracker/pull/16, initially
+  published at remote 8214b04. GitHub Linux+Lua run 41094647852 executed
+  **352 tests, 333 passed, 19 skips, 0 failures/errors**. Python/source CI also
+  passed. Remote main remained 303554e; published source blob hashes and all
+  deploy/release paths were independently compared and preserved.
+- Initial Windows preview run 41094647830 executed **352 tests**, failing with
+  **45 subtest/assertion failures, 1 error, 8 skips**. The native candidate run
+  41094648018 correctly stopped before freezing; no candidate was fabricated.
+  Logs identified Windows 8.3/long-path comparisons, CRLF conversion changing
+  the pinned TOC checksum and the hosted desktop capping 1100 to 1028 pixels.
+- Follow-up source fixes: canonicalize an unlinked remembered path before
+  comparing validated installations; canonicalize the synthetic expected root;
+  force LF checkout bytes with .gitattributes (also included in source exports).
+  Hash tests still require exact payload bytes, not normalized input.
+- The disposable GitHub-hosted runner gets a supported temporary display mode
+  of at least 1600x1050 through documented EnumDisplaySettings/ChangeDisplaySettings.
+  No application maxsize or assertion changes. No registry-persistent flags,
+  privilege elevation or VM/normal-user display changes. Unsupported modes
+  explicitly BLOCK the run; previous mode is restored in finally. The helper
+  refuses regular or self-hosted execution and accepts only native/preview build
+  actions. Its three model tests and eight detection tests passed on Linux.
+  New Windows CI results must be checked before claiming either fix verified.
+- Follow-up Linux regression: `build/issue15-windows-followup-linux/results.json`,
+  **356 run, 337 passed, 19 native/frozen skips, 0 failures/errors**. The later
+  frozen-runtime smoke enhancement adds an actual Credential Manager roundtrip
+  under a unique temporary synthetic target with exact cleanup, and imports the
+  new frontend in --check-ui without opening a real profile. Its native execution
+  remains pending; the relevant 19 Linux controller/platform tests passed
+  (3 native skips). No new real credentials are created or copied.
 - Iteration 1: `build/issue15-iteration1/results.json`: **334 run, 316 passed,
   18 native/frozen skips, 0 failures/errors**.
 - Iteration 2: `build/issue15-iteration2/results.json`: **344 run, 326 passed,

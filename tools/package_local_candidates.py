@@ -106,7 +106,7 @@ def package_source_verification(output, root=ROOT, files=None):
                          'worktree_status': git('status','--short').splitlines()})
     members, excluded = {}, []
     folders = {'windows','receiver','tests','tools','addon','panel','docs','releases','installer','.github'}
-    top = {'AGENTS.md','README.md','CHANGELOG.md','requirements-panel.txt','.gitignore'}
+    top = {'AGENTS.md','README.md','CHANGELOG.md','requirements-panel.txt','.gitignore','.gitattributes'}
     allowed_suffixes = {'.py','.ps1','.md','.json','.lock','.txt','.lua','.toc','.iss','.yml','.yaml'}
     for name in sorted(set(files)):
         path = Path(name)
@@ -139,7 +139,7 @@ def package_source_verification(output, root=ROOT, files=None):
         if re.search(rb'WLT-DPAPI-v1:[A-Za-z0-9+/=]{20,}',data):
             raise ValueError('Encrypted profile payload refused')
         members[name] = data
-    required = {'AGENTS.md','CHANGELOG.md','requirements-panel.txt','tools/verify_windows_candidate.ps1',
+    required = {'AGENTS.md','CHANGELOG.md','requirements-panel.txt','.gitattributes','tools/verify_windows_candidate.ps1',
                 'tools/build_windows_beta.py','tools/build_windows_installer.py','tools/prepare_installer_fixtures.py',
                 'tools/run_client_regression.py','windows/product_version.py','windows/requirements-build.lock',
                 'windows/build-dependencies.json','installer/WoWForeverLevelTracker.iss',

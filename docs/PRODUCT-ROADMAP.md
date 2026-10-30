@@ -52,6 +52,17 @@ builder; manual-only Windows candidate CI; targeted detection/installer tests.
 
 ## Test status
 
+PR #16 is open as draft. Initial GitHub Linux+Lua CI: **352 run, 333 passed,
+19 skips, zero failures/errors**. Initial Windows preview CI failed (45
+subtest/assertion failures, 1 error, 8 skips); native builder correctly stopped
+without EXE. Follow-up addresses canonical 8.3 paths, exact LF checkout bytes
+and a sufficient temporary supported desktop on disposable GitHub-hosted runners
+only. It does not relax tests or application geometry. Rerun required; see the
+Issue #15 audit for actual run IDs and results.
+Follow-up Linux regression after those fixes: **356 run, 337 passed, 19 skips,
+zero failures/errors**. Frozen Credential Manager smoke is now required in
+addition to legacy DPAPI checks; Windows rerun is pending.
+
 Issue #15 review regression: **349 run, 330 passed, 19 native/frozen skips,
 0 failures/errors**, evidence `build/issue15-review-linux/results.json` and
 `regression.log`. Six focused Immersive controller tests passed after the final

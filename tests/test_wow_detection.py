@@ -14,7 +14,7 @@ class DetectionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
 
     def game(self, path, executable='Wow.exe', shared=False):
         path = self.root / path
@@ -38,6 +38,17 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(len(items), 2)
         self.assertIsNone(preselected(items))
         self.assertEqual(preselected(items, str(second)).root, second)
+
+    def test_remembered_alias_is_canonicalized_before_comparing_verified_candidates(self):
+        first = self.game('first')
+        self.game('second')
+        intermediate = self.root / 'intermediate'
+        intermediate.mkdir()
+        alias = intermediate / '..' / first.name
+        items = discover_installations([self.root], registry_paths=[])
+        self.assertEqual(len(items), 2)
+        self.assertIsNone(preselected(items))
+        self.assertEqual(preselected(items, str(alias)).root, first)
 
     def test_stale_or_false_candidates_are_not_selected(self):
         empty = self.root / 'Fake WoW'

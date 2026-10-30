@@ -2,6 +2,45 @@
 
 ## Current state
 
+The latest verified Windows Qt/OAuth staging results and the next-session plan
+are recorded in [the 2026-10-30 checkpoint](DEVELOPMENT-CHECKPOINT-2026-10-30.md).
+The earlier phase notes below describe the state at their respective times.
+
+Qt phase 3.4 produced an offline [OAuth staging ZIP package](QT-OAUTH-STAGING-PACKAGE.md)
+from an explicit runtime allowlist, with per-file SHA-256 manifest and an
+external ZIP hash. It was smoke-tested with Python 3.12.10; Ubuntu and Python
+3.14.4 checks remain manual gates before any deployment.
+
+Qt phase 3.3 has a prepared, undeployed [isolated OAuth staging plan](QT-OAUTH-STAGING-PREP.md)
+and systemd credential templates. A guarded staging launch mode is in source;
+the phase 3.1 EXE predates it and requires a later rebuild before staging use.
+Ubuntu, Tailscale and Discord provisioning remain unapproved and unverified.
+
+Qt phase 3.2 local staging [inventory](QT-STAGING-INVENTORY.md) is complete.
+OAuth service credentials, distinct HTTPS origin, disposable database and
+standard Windows test profile remain unverified external gates.
+
+Qt phase 3.1 has a separate frozen Windows development candidate. See
+[Qt Windows candidate](QT-WINDOWS-CANDIDATE.md). It is not a release or
+installed-client replacement.
+
+Qt phase 2.2 has a synthetic Windows integration suite and a controlled
+[staging test plan](QT-STAGING-TEST-PLAN.md). Real end-to-end acceptance is
+blocked pending staging accounts, receiver and disposable game/test machine.
+
+Phase 2.1 audit: native DPAPI tests pass under ordinary user PowerShell; the
+Discord display-name contract remains an approval-dependent presentation gap.
+
+PySide6 phase 2 has an integrated source candidate, but is not accepted as a
+working Windows replacement. See [Qt phase 2](QT-PHASE-2.md) for blockers.
+
+PySide6 phase 1.1 visual prototype captured and reviewed locally; see
+[phase 1.1](QT-PHASE-1-1.md). Backend integration remains outside this phase.
+
+PySide6 migration phase 1: separate offline prototype and architecture note
+added on `feature/v1.1.0`; native GUI/screenshot acceptance remains blocked.
+See [Qt phase 1](QT-PHASE-1.md). No phase 2 integration is authorized.
+
 - Version: **0.2.0 — development foundations; milestone not accepted on Windows**.
 - Branch: `feature/v1.1.0`, created locally from `fix/issue-15-formatting` on
   2026-10-30. This is a development target, not a claim that the product is

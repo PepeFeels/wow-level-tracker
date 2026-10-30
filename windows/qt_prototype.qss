@@ -1,0 +1,44 @@
+QWidget { background: #06131b; color: #e8e4e0; font: 12pt 'Segoe UI'; }
+#sidebar { background: #071722; border: 1px solid #a36a16; }
+#panel { background: #061823; border: 1px solid #a36a16; border-radius: 4px; }
+#panel QLabel { background: transparent; }
+#imagePanel QLabel { background: transparent; }
+#logo { background: transparent; border: none; }
+#productTitle { font: bold 36pt Georgia; color: #f2bf64; background: transparent; }
+#pageTitle { font: bold 20pt Georgia; color: #f2bf64; }
+#sectionTitle { font-size: 16pt; font-weight: bold; color: #f3eee7; }
+#eyebrow { font-size: 9pt; font-weight: bold; color: #bd9957; }
+#muted { color: #aab4c0; font-size: 11pt; }
+#lastSync, #characterCount { color: #aab4c0; font-size: 11pt; background: transparent; }
+#status { color: #48d752; font-size: 14pt; }
+#characterName { font-size: 12pt; }
+#pathBox { background: #0c1720; border: 1px solid #66727d; padding: 12px; }
+#installationPath { background: #0c1720; border: 1px solid #66727d; border-radius: 3px; color: #e8e4e0; padding: 10px; }
+#installationBrowse { background: #0b1b25; border: 1px solid #a06821; font-size: 10pt; min-width: 80px; }
+#installationStatus { background: transparent; }
+#installationStateText { font-size: 10pt; color: #aab4c0; }
+#installationStateText[installationState="found"] { color: #62d56a; }
+#installationStateText[installationState="missing"] { color: #e47770; }
+#installationDot { background: #aab4c0; border-radius: 4px; }
+#installationDot[installationState="found"] { background: #62d56a; }
+#installationDot[installationState="missing"] { background: #e47770; }
+QPushButton { padding: 11px 17px; border: 1px solid #b37720; border-radius: 4px; background: #101f29; color: #f1e9de; }
+QPushButton:hover:enabled { background: #253646; }
+QPushButton:disabled { color: #d7dce4; border-color: #986722; }
+#navButton { text-align: left; border: none; background: transparent; padding: 15px; font-size: 16pt; color: #edc994; }
+#navButton:checked { background: #3b2b17; border: 1px solid #d89b39; color: #fff0cd; }
+#quietButton { background: #0b1b25; border: 1px solid #a06821; font-size: 10pt; }
+#discordMark { background: #5865b5; border: 2px solid #bc8a35; border-radius: 47px; }
+#discordLogin { background: #0b1b25; border: 1px solid #a06821; color: #f1e9de; font-size: 11pt; }
+#primaryButton { background: #10232e; color: #f3eee6; font-size: 13pt; min-width: 145px; }
+QTableWidget { background: #071721; alternate-background-color: #10212b; border: 1px solid #3d4854; selection-background-color: #344d60; }
+QHeaderView::section { background: #0b202a; color: #e6a947; padding: 10px; border: none; border-bottom: 1px solid #6a5738; }
+QTableWidget::item { padding-left: 9px; border-bottom: 1px solid #1d313b; }
+QCheckBox { spacing: 10px; font-size: 12pt; }
+#levelValue { min-width: 30px; background: transparent; }
+QProgressBar { border: 0; border-radius: 3px; background: #1b2c36; }
+QProgressBar::chunk { background: #51c954; border-radius: 3px; }
+QProgressBar[className="Warrior"]::chunk { background: #078fea; }
+QProgressBar[className="Mage"]::chunk { background: #9557da; }
+QProgressBar[className="Hunter"]::chunk { background: #efa74d; }
+QProgressBar[className="Priest"]::chunk { background: #c6d9e5; }

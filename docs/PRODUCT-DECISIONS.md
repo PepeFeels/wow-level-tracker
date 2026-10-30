@@ -1,5 +1,101 @@
 # Product decisions
 
+## 2026-10-30 — End-of-day checkpoint
+
+- Record the verified Qt EXE and isolated OAuth staging synchronization in
+  [the development checkpoint](DEVELOPMENT-CHECKPOINT-2026-10-30.md).
+- Keep the product at 0.2.0 development candidate; the binary, staging SQLite
+  database and local login profile are outside Git. Resume with branch/status
+  checks, then read-only staging verification and separate panel testing.
+- Preserve production Discord/server functions and the GuildOS boundary.
+
+## 2026-10-30 — Qt phase 3.4 OAuth staging package
+
+- Built a separate versioned Ubuntu ZIP from the four transitive OAuth
+  receiver modules, the new-only DB initializer, two staging templates and
+  the installation note. A manifest hashes every payload member; the ZIP
+  hash covers the manifest. No existing staging installation or user data
+  is packaged.
+- Offline package import/schema/service smoke and 15 synthetic receiver
+  tests passed with Python 3.12.10. Python 3.14.4 and Ubuntu systemd/TLS
+  acceptance are not locally available and remain manual gates.
+- No deployment, network request, production receiver change or commit.
+
+## 2026-10-30 — Qt phase 3.3 OAuth staging preparation
+
+- Prepared a separate OAuth staging unit with `LoadCredential=` for the two
+  exact server secrets, a separate nonsecret environment template and a
+  new-only database path. Proposed loopback port 18869 and private HTTPS
+  port 10000 are provisional until checked on the Ubuntu host.
+- Source Qt staging mode requires an explicit nonproduction HTTPS receiver,
+  uses a separate local profile and disables autostart. The existing frozen
+  EXE does not contain this guard and is not approved for staging network use.
+- No service, route, Discord application, database or Windows test profile
+  was provisioned. See `QT-OAUTH-STAGING-PREP.md` for the ordered gates.
+
+## 2026-10-30 — Qt phase 3.2 staging inventory
+
+- Local inventory confirms the Qt candidate hash and safe receiver-profile
+  selection with synthetic data. See `QT-STAGING-INVENTORY.md`.
+- The old staging service template uses the shared-token receiver, while Qt
+  needs the OAuth receiver. The OAuth pilot unit lacks the systemd credential
+  delivery now required by receiver code. No deployment or host check occurred.
+- `WLTInstallerTest` exists locally but has no verified interactive profile.
+  Real staging tests remain blocked pending approved isolated resources.
+
+## 2026-10-30 — Qt frozen development candidate
+
+- Built a separate unshipped PySide6 EXE from `qt_client.py`, with exact asset
+  and product-addon allowlists and isolated output. Version remains 0.2.0.
+- Frozen Qt/resource and isolated-profile launch smoke passed. No Tk build,
+  installer, production service or real game/profile action changed. See
+  `QT-WINDOWS-CANDIDATE.md` for hash and acceptance limits.
+
+## 2026-10-30 — Qt phase 2.2 staging preparation
+
+- Expanded synthetic Qt binding and real-client/fake-transport tests; all 10
+  Qt tests pass. Busy-state guards prevent receiver or SavedVariables changes
+  during worker operations. Tray now exposes explicit resume.
+- DPAPI tests pass as the ordinary Windows user; staging resources and a
+  verified EXE for autostart remain external gates. See
+  `QT-STAGING-TEST-PLAN.md`. No production or game operation was performed.
+
+## 2026-10-30 — Phase 2.1 identity and DPAPI audit
+
+- Keep the verified Discord ID as identity and display fallback. Display name
+  requires a separately approved optional handoff field from the verified
+  Discord provider response; no protocol or server code changed.
+- DPAPI WinError 2 is specific to the sandbox token/profile mismatch. Ordinary
+  user PowerShell passes the native tests. Do not alter encryption code or
+  require elevation. See `QT-PHASE-2.md`.
+
+## 2026-10-30 — PySide6 phase 2 development candidate
+
+- Added a separate Qt backend bridge and live Qt entry point while preserving
+  Tk as the packaged fallback. No server API or installer change.
+- Safe synthetic GUI/backend tests pass. Real Discord display name is absent
+  from the existing OAuth contract; native acceptance remains blocked. See
+  `QT-PHASE-2.md`.
+
+## 2026-10-30 — PySide6 phase 1.1 visual implementation
+
+- The offline prototype now uses the provided logo and nine original class
+  PNGs, with reference-matched layout and a real Windows screenshot. See
+  `QT-PHASE-1-1.md` for the visual review and distribution rights caveat.
+- No backend, Tk client, installer or release behavior changed.
+
+## 2026-10-30 — PySide6 phase 1 prototype
+
+- Added an offline Qt shell in `windows/qt_prototype.py` and separate QSS.
+  Tk entry point, backend, authentication, synchronization and packaging are
+  unchanged. Phase 2 integration requires a controller adapter and approval.
+- Real class PNGs and an owned WoW Forever logo are absent locally. Class
+  artwork licensing and redistribution must be reviewed before packaging.
+  See `QT-PHASE-1.md` for architecture and verification limits.
+- Local PySide6 is unavailable and local Tcl cannot initialize Tk. Native
+  prototype launch, 1920 × 1080 screenshot and Tk launch are **BLOCKED —
+  MANUAL VERIFICATION REQUIRED**. No installer or external service was used.
+
 ## 2026-10-30 — v1.1.0 development handoff
 
 - Created local `feature/v1.1.0` from the clean `fix/issue-15-formatting`

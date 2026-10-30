@@ -3,5 +3,5 @@
 Trust is inherited from the verified application package, never from a manifest
 found beside game files. This development pin is not an Authenticode signature.
 """
-MANIFEST = b'{"files":{"GuildLevelTracker.toc":"b6e05d6d13229e6ef8a15c8dc7157d36c27c0f7f588cc660572ad4aca160d7f4","Tracker.lua":"9ba26aa7947a32b611a00b226d24a90c3b990a9b546d13d3a01958d22ade35c3"},"product":"GuildLevelTracker","version":"0.1.0-beta"}'
-PIN = '09583916a8b93f0f203c56af37fa6c3a620bad851249fae0cbdfc279680be0cd'
+MANIFEST = b'{"files":{"GuildLevelTracker.toc":"8ea5a849cd8175c224e89f973a2f99994a57c596892ff704afd5365f3c81f41b","Tracker.lua":"c6fa26f3c1c339b4f0adbf23b4794acebc8fa7249dcb618c22192bf8a043b3b6"},"product":"GuildLevelTracker","version":"0.1.0-beta"}'
+PIN = '1e381f56938b0f0b5f4ea39a6e43f45d96213a52c091aa94a7506e51e6c3a4d9'

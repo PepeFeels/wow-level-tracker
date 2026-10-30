@@ -14,12 +14,19 @@ import sys
 from urllib.parse import urlsplit, parse_qs
 import urllib.request, urllib.error
 import webbrowser
+from email.utils import parsedate_to_datetime
 from credential_vault import load_vault, save_vault
 from profile_paths import build7_profile_path
 from install_selection import SelectionError, resolve_from_environment
 from savedvariables import read_file, read_database, characters_from_database, valid_text
 
 class WorkflowError(Exception):pass
+
+class RequestError(WorkflowError):
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.status = status
+        self.permanent = status in (400, 401, 403, 404, 409)
 
 def announce(message):
     if sys.stdout is not None:
@@ -43,22 +50,52 @@ def endpoint(value,local=False):
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):return None
 
+class ReceiverBody(dict):
+    retry_after = 0
+
+def retry_seconds(value):
+    if not isinstance(value, str) or len(value) > 128:
+        return 0
+    try:
+        if value.isdecimal():
+            return min(int(value), 2**31 - 1)
+        return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
 def send(base,route,token,data):
+    deadline = time.monotonic() + 30
     headers={'Content-Type':'application/json','Accept':'application/json'}
     if token is not None:headers['Authorization']='Bearer '+token
     request=urllib.request.Request(base+route,data=json.dumps(data).encode(),headers=headers)
     opener=urllib.request.build_opener(NoRedirect())
     try:
-        response=opener.open(request,timeout=8)
+        response=opener.open(request,timeout=10)
     except urllib.error.HTTPError as error:
         response=error
     except OSError:raise WorkflowError('Receiver connection failed; no automatic retry') from None
     try:
         with response:
-            raw=response.read(65537)
-            if len(raw)>65536:raise WorkflowError('Receiver response too large')
+            chunks, size = [], 0
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise WorkflowError('Receiver request timed out')
+                sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
+                if sock is not None:
+                    sock.settimeout(min(10, remaining))
+                chunk = response.read1(min(8192, 65537 - size))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+                if size > 65536:
+                    raise WorkflowError('Receiver response too large')
+            raw = b''.join(chunks)
             body=json.loads(raw)
             if not isinstance(body,dict):raise WorkflowError('Invalid receiver response')
+            body = ReceiverBody(body)
+            body.retry_after = retry_seconds(response.headers.get('Retry-After'))
             return response.code,body
     except (OSError,ValueError):raise WorkflowError('Invalid receiver response') from None
 
@@ -70,6 +107,8 @@ class Client:
         self.session_path=self.folder/'oauth_session.dpapi'
         self.characters_path=self.folder/'oauth_characters.dpapi'
         self.synced_records={}
+        self.rejected_records={}
+        self.retry_not_before = 0
     def vault(self,path):
         try:data=self.load(path)
         except (OSError,ValueError,RuntimeError):raise WorkflowError('Cannot read encrypted profile') from None
@@ -80,7 +119,13 @@ class Client:
         try:self.save(path,{'_endpoint':self.base,**data})
         except (OSError,ValueError,RuntimeError):raise WorkflowError('Cannot save encrypted profile; stop and sign in again if needed') from None
     def request(self,route,token,data,expected):
+        if time.monotonic() < self.retry_not_before:
+            raise WorkflowError('Receiver requested a pause; waiting before retry')
         status,body=self.sender(self.base,route,token,data)
+        if status in (429, 503):
+            delay = getattr(body, 'retry_after', 0)
+            if type(delay) in (int, float) and delay > 0:
+                self.retry_not_before = time.monotonic() + delay
         if status!=200 or body.get('status')!=expected:
             # Map only known, non-sensitive receiver statuses to actionable advice.
             messages={
@@ -95,8 +140,8 @@ class Client:
                 'unauthorized':'Discord authorization was denied for this account.',
             }
             detail=messages.get(body.get('status'))
-            if detail: raise WorkflowError(detail)
-            raise WorkflowError('Request rejected (HTTP '+str(status)+'); no automatic retry')
+            if detail: raise RequestError(detail, status)
+            raise RequestError('Request rejected (HTTP '+str(status)+'); no automatic retry', status)
         return body
     def session(self):
         data=self.vault(self.session_path)
@@ -169,11 +214,19 @@ class Client:
             if not secure_text(token):raise WorkflowError('Invalid stored credential')
             key=record['name']+'|'+record['realm']
             fingerprint=hashlib.sha256((token+json.dumps(record,sort_keys=True)).encode()).hexdigest()
+            token_stamp = hashlib.sha256(token.encode()).hexdigest()
+            if self.rejected_records.get(key) in (('token', token_stamp), ('snapshot', fingerprint)):
+                counts['failed'] += 1
+                continue
             if skip_unchanged and self.synced_records.get(key)==fingerprint:
                 counts['skipped']+=1;continue
             try:
                 self.request('/character',token,record,'saved');counts['sent']+=1
                 self.synced_records[key]=fingerprint
+            except RequestError as error:
+                if error.permanent:
+                    self.rejected_records[key] = ('token', token_stamp) if error.status in (401, 403) else ('snapshot', fingerprint)
+                counts['failed'] += 1
             except WorkflowError:counts['failed']+=1
         return counts
     def credential(self,name,realm,revoke=False):
@@ -196,6 +249,22 @@ class Client:
             {'name':name,'realm':realm,'visible':visible},'visibility_updated')
         if body.get('visible') is not visible:
             raise WorkflowError('Receiver returned an invalid visibility response')
+
+    def unregister(self, name, realm):
+        """Additive staging API. Old receivers reject it; never fall back to delete/revoke."""
+        if not valid_text(name) or not valid_text(realm):
+            raise WorkflowError('Invalid character identity')
+        session = self.session()
+        chars = self.vault(self.characters_path)
+        if chars.get('_user') not in (None, session['_user']):
+            raise WorkflowError('Profile account mismatch')
+        body = self.request('/registrations/unregister', session['token'],
+                            {'name': name, 'realm': realm}, 'unregistered')
+        if body.get('name') != name or body.get('realm') != realm:
+            raise WorkflowError('Unregistration not acknowledged for this character')
+        chars.pop(name + '|' + realm, None)
+        self.persist(self.characters_path, chars)
+        self.synced_records.pop(name + '|' + realm, None)
 
     def visibility_status(self,name,realm):
         if not valid_text(name) or not valid_text(realm):

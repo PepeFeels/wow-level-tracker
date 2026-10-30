@@ -1,0 +1,65 @@
+name: Immersive Classic development evidence
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'receiver/**'
+      - 'addon/**'
+      - 'installer/**'
+      - 'tools/**'
+      - 'tests/**'
+      - '.github/workflows/immersive-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - run: python -m pip install -r requirements-panel.txt
+      - run: python tools/run_client_regression.py --output build/immersive-source-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: immersive-linux-source-evidence
+          path: build/immersive-source-evidence
+          retention-days: 7
+  native-development-exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+      - name: Locked native build environment
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\wlt-immersive-build"
+          if ($LASTEXITCODE) { throw 'Build venv failed' }
+          $buildPython = "$env:RUNNER_TEMP\wlt-immersive-build\Scripts\python.exe"
+          & $buildPython -m pip install --require-hashes --only-binary=:all: -r windows/requirements-build.lock
+          if ($LASTEXITCODE) { throw 'Locked dependencies failed' }
+          "WLT_BUILD_PYTHON=$buildPython" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Required native tests, freeze and frozen acceptance
+        shell: pwsh
+        run: |
+          & $env:WLT_BUILD_PYTHON -I -B tools/build_windows_beta.py --expected-python 3.12.10
+          if ($LASTEXITCODE) { throw 'Native development candidate blocked; retain logs. Never waive a required skip/failure.' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: immersive-windows-development-evidence-not-release
+          path: |
+            build/windows-beta-work/*.log
+            build/windows-beta-work/provenance.json
+            build/windows-beta/WoWForeverLevelTracker.exe
+            build/windows-beta/SHA256SUMS.txt
+          retention-days: 7
+          if-no-files-found: warn

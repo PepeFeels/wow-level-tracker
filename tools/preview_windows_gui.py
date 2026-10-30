@@ -42,6 +42,10 @@ def offline_guard():
                        'credential_vault._crypt', 'credential_vault.load_vault',
                        'credential_vault.save_vault'):
             stack.enter_context(patch(target, side_effect=blocked))
+        for target in ('credential_manager.NativeCredentials', 'profile_data.ensure_owned',
+                       'profile_data.cleanup', 'addon_manager.AddonManager.install',
+                       'addon_manager.AddonManager.uninstall'):
+            stack.enter_context(patch(target, side_effect=blocked))
         for name in ('ReceiverSettings', 'GuiPreferences', 'read_file'):
             stack.enter_context(patch.object(gui, name, side_effect=blocked))
         for name in ('Client', 'send', 'load_vault', 'save_vault'):
@@ -121,6 +125,9 @@ class PreviewWindow(gui.TrackerWindow):
     def _base(self):
         raise gui.workflow.WorkflowError(self.data['preview_status'])
 
+    def choose_installation(self):
+        self.status.set(self.data['preview_status'])
+
     def toggle_startup(self):
         self.status.set(self.data['preview_status'])
 
@@ -144,19 +151,35 @@ class PreviewWindow(gui.TrackerWindow):
 
 
 
+def immersive_preview_type():
+    from immersive_client import ImmersiveWindow
+    class ImmersivePreviewWindow(PreviewWindow, ImmersiveWindow):
+        def preview_only(self):
+            self.status.set(self.data['preview_status'])
+        find_savedvariables = preview_only
+        install_addon = preview_only
+        remove_addon = preview_only
+        unregister = preview_only
+        setup_wizard = preview_only
+        connection_dialog = preview_only
+    return ImmersivePreviewWindow
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state', choices=STATES, default='filled')
     parser.add_argument('--visibility', choices=('Shown', 'Hidden', 'Unavailable'), default='Shown')
-    parser.add_argument('--size', choices=('1403x925', '1100x720', '900x650', '800x600'), default='1100x720')
-    parser.add_argument('--dpi', type=int, choices=(100, 125, 150), default=100)
+    parser.add_argument('--size', choices=('1403x925', '1100x720', '900x650', '850x560', '800x600'), default='1100x720')
+    parser.add_argument('--dpi', type=int, choices=(100, 125, 150, 200, 225), default=100)
+    parser.add_argument('--immersive', action='store_true', help='Offline Immersive Classic shell')
     parser.add_argument('--screenshots', type=Path, help='Windows only: save collapsed/expanded BMPs and exit')
     args = parser.parse_args()
     with offline_guard():
         root = gui.tk.Tk()
         try:
             root.tk.call('tk', 'scaling', (96 / 72) * args.dpi / 100)
-            window = PreviewWindow(root, load_data(), args.state, args.visibility)
+            preview = immersive_preview_type() if args.immersive else PreviewWindow
+            window = preview(root, load_data(), args.state, args.visibility)
             root.geometry(args.size)
             if args.screenshots:
                 from capture_windows_gui import capture

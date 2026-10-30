@@ -44,19 +44,20 @@ class TableCells:
                 # A partially scrolled cell must never paint over an adjacent cell.
                 if x < 0 or x + width > self.table.winfo_width():
                     continue
-                bg = '#DBEAFE' if item in selected else 'white'
+                bg = (getattr(self.window, 'TABLE_SELECTED', '#E7D4A4') if item in selected
+                      else getattr(self.window, 'TABLE_BG', 'white'))
                 canvas = tk.Canvas(self.table, background=bg, highlightthickness=0,
                                    width=width, height=height, takefocus=False)
                 canvas.place(x=x, y=y, width=width, height=height)
                 self.widgets.append(canvas)
                 cy, pad = height / 2, 12 * scale
                 font = ('Segoe UI', 11, 'bold' if column in ('name', 'level') else 'normal')
-                color = '#111827'
+                color = getattr(self.window, 'TABLE_TEXT', '#302619')
                 text = values[('name', 'realm', 'class', 'level', 'enrolled', 'public').index(column)]
                 toggle = False
                 if column == 'name':
                     if self.table.focus() == item and self.table.focus_get() == self.table:
-                        canvas.create_rectangle(1, 1, width-1, height-1, outline='#2563EB')
+                        canvas.create_rectangle(1, 1, width-1, height-1, outline='#785322')
                     canvas.create_text(pad, cy, text=text, anchor='w', fill=color, font=font)
                 elif column == 'class':
                     key = str(text).upper().replace(' ', '').replace('_', '')
@@ -79,11 +80,11 @@ class TableCells:
                     toggle = known
                     left, right = pad + 10*scale, pad + 34*scale
                     canvas.create_line(left, cy, right, cy, width=24*scale, capstyle='round',
-                                       fill='#2563EB' if shown else '#7B8492' if known else '#CBD5E1')
+                                       fill='#785322' if shown else '#7B8492' if known else '#CBD5E1')
                     knob = right if shown else left
                     r = 9*scale
                     canvas.create_oval(knob-r, cy-r, knob+r, cy+r, fill='white', outline='white')
                     canvas.create_text(pad+54*scale, cy, text='Visible' if shown else text,
-                                       anchor='w', fill=color if known else '#64748B', font=font)
+                                       anchor='w', fill=color if known else '#706047', font=font)
                 canvas.bind('<Button-1>', lambda event, row=item, switch=toggle: self.select(row, switch))
                 canvas.bind('<MouseWheel>', lambda event: self.table.yview_scroll(-1 if event.delta > 0 else 1, 'units'))

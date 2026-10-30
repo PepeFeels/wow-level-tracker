@@ -4,7 +4,7 @@ PKCE S256: https://discord.com/.well-known/oauth-authorization-server (2026-10-2
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-import base64, hashlib, json, re, secrets, sqlite3, threading, time
+import base64, hashlib, json, os, re, secrets, sqlite3, threading, time
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -19,6 +19,21 @@ AUTHORIZE = 'https://discord.com/api/oauth2/authorize'
 TOKEN = 'https://discord.com/api/oauth2/token'
 REVOKE = 'https://discord.com/api/oauth2/token/revoke'
 API = 'https://discord.com/api/v10'
+
+def systemd_credential(name):
+    """Read one named secret from systemd's private credential directory."""
+    if name not in ('oauth-client-secret','membership-bot-token'):
+        raise ValueError('Unknown systemd credential')
+    directory=Path(os.environ['CREDENTIALS_DIRECTORY'])
+    if not directory.is_absolute() or directory.is_symlink() or not directory.is_dir():
+        raise ValueError('Systemd credential directory is unavailable')
+    path=directory/name
+    if path.is_symlink() or not path.is_file():
+        raise ValueError('Required systemd credential is unavailable')
+    value=path.read_text(encoding='ascii')
+    if not value or value != value.strip() or any(ord(c)<33 or ord(c)>126 for c in value):
+        raise ValueError('Systemd credential has invalid formatting')
+    return value
 
 class Denied(Exception):
     def __init__(self, status=403, reason='unauthorized', retry_after=None):
@@ -87,7 +102,7 @@ class DiscordProvider:
         self.config=config
         self.opener=urllib.request.build_opener(NoRedirect())
     def request(self,url,*,form=None,token=None):
-        headers={'Accept':'application/json'}
+        headers={'Accept':'application/json','User-Agent':'WoWForeverLevelTracker/0.1'}
         data=None
         if form is not None:
             data=urlencode(form).encode('ascii')
@@ -205,7 +220,7 @@ class Service:
             cookie=cookies.get('wlt_'+login,'')
             if item['status']!='browser' or not secret_text(cookie) or not secrets.compare_digest(item['cookie_hash'],digest(cookie)):
                 raise Denied()
-            item['status']='verifying'  # Claim once; handoff remains pending.
+            item['status']='verifying'  # Atomic callback claim; handoff remains pending.
             verifier=item.pop('verifier')
             if query.get('iss','https://discord.com')!='https://discord.com' or query.get('error') or not _text(code,2048):
                 item['status']='failed'
@@ -275,10 +290,10 @@ class Service:
             if self.departures.get(str(item['principal'].discord_user_id),(0,0))[0]>item['generation']:
                 raise Denied(403,'new_authentication_required')
             token=secrets.token_urlsafe(32)
-            self.sessions[digest(token)]={'principal':item['principal'],'expires':self.clock()+900,'generation':item['generation']}
+            self.sessions[digest(token)]={'principal':item['principal'],'expires':self.clock()+86400,'generation':item['generation']}
             item['status']='consumed'
             return 200,{'status':'authenticated','session_token':token,
-                'discord_user_id':str(item['principal'].discord_user_id),'login_id':login,'expires_in':900}
+                'discord_user_id':str(item['principal'].discord_user_id),'login_id':login,'expires_in':86400}
     def principal(self,token):
         if not secret_text(token):
             raise Denied(401)
@@ -342,6 +357,27 @@ class Service:
             self.fresh(started)
             yield started
         finally:lock.release()
+
+    def visibility_status(self,data,token):
+        principal=self.principal(token)
+        name,realm=data.get('name'),data.get('realm')
+        if not _text(name) or not _text(realm):
+            raise Denied(400,'invalid_request')
+        owner=str(principal.discord_user_id)
+        with e.database(self.path) as con:
+            e.validate_schema(con)
+            row=con.execute(
+                'SELECT c.is_public FROM characters c '
+                'JOIN character_registrations r ON r.character_id=c.character_id '
+                'WHERE c.name=? AND c.realm=? AND c.claimed_by=? '
+                'AND r.original_owner=? AND r.unregistered_at IS NULL',
+                (name,realm,owner,owner)
+            ).fetchone()
+        if row is None:
+            raise Denied(403,'not_owned')
+        if row['is_public'] not in (0,1):
+            raise Denied(409,'invalid_visibility_state')
+        return 200,{'status':'visibility_status','visible':bool(row['is_public'])}
 
     def visibility(self,data,token):
         principal=self.principal(token)
@@ -419,7 +455,7 @@ class Service:
         else:owner=str(self.principal(token).discord_user_id)
         # Revocation remains available during a Discord outage. Rotation/enrollment
         # grant new capabilities and therefore always require a fresh member check.
-        if action=='revoke':return self._character(data,token,action)
+        if action in ('revoke', 'unregister'):return self._character(data,token,action)
         with self.member_guard(owner) as checked:
             if action!='update':self.principal(token)  # Departure may invalidate it while queued.
             return self._character(data,token,action,checked)
@@ -448,6 +484,10 @@ class Service:
                 'LEFT JOIN character_registrations r ON r.character_id=c.character_id WHERE c.name=? AND c.realm=?',(name,realm)).fetchone()
             if row is not None:
                 self.require_allowed(row['original_owner'])
+            if (action == 'unregister' and row is not None and
+                    row['original_owner'] == owner and row['claimed_by'] == owner and
+                    row['unregistered_at'] is not None):
+                return 200, {'status': 'unregistered', 'name': name, 'realm': realm}
             if (row is None or row['original_owner'] is None or row['unregistered_at'] is not None or
                     row['claimed_by']!=row['original_owner'] or (owner is not None and owner!=row['original_owner'])):
                 raise Denied(403,'not_owned')
@@ -464,6 +504,11 @@ class Service:
                 return 200,{'status':'saved'}
             con.execute('UPDATE client_tokens SET revoked_at=? WHERE character_name=? AND character_realm=? AND revoked_at IS NULL',
                 (datetime.now(timezone.utc).isoformat(),name,realm))
+            if action == 'unregister':
+                con.execute('UPDATE character_registrations SET unregistered_at=? WHERE character_id=?',
+                            (datetime.now(timezone.utc).isoformat(), row['character_id']))
+                con.execute('UPDATE characters SET is_public=0 WHERE character_id=?', (row['character_id'],))
+                return 200, {'status': 'unregistered', 'name': name, 'realm': realm}
             if action=='revoke':
                 return 200,{'status':'revoked'}
             new=secrets.token_urlsafe(32)
@@ -482,11 +527,15 @@ class Service:
             return self.visibility_status(data,token)
         if route=='/visibility':
             return self.visibility(data,token)
+        if route=='/visibility/status':
+            return self.visibility_status(data,token)
         if route=='/oauth/logout':
             self.principal(token)
             with self.lock:
                 self.sessions.pop(digest(token),None)
             return 200,{'status':'logged_out'}
+        if route == '/registrations/unregister':
+            return self.character(data, token, 'unregister')
         if route=='/enroll':
             principal=self.principal(token)
             self.limit('enroll:'+digest(token),20)
@@ -571,7 +620,7 @@ def create_handler(service):
 
 def main():
     """Explicit manual localhost development runner. Never creates/migrates a DB."""
-    import argparse, os
+    import argparse
     from http.server import ThreadingHTTPServer
     parser=argparse.ArgumentParser(description=main.__doc__)
     parser.add_argument('--db',required=True)
@@ -581,9 +630,9 @@ def main():
     if not 1024<=args.port<=65535:
         raise SystemExit('Explicit unprivileged port required')
     try:
-        config=Config(os.environ['WLT_DISCORD_CLIENT_ID'],os.environ['WLT_DISCORD_CLIENT_SECRET'],
+        config=Config(os.environ['WLT_DISCORD_CLIENT_ID'],systemd_credential('oauth-client-secret'),
             os.environ['WLT_DISCORD_GUILD_ID'],os.environ['WLT_RECEIVER_ORIGIN'],
-            os.environ['WLT_DISCORD_REDIRECT_URI'],args.loopback_test,os.environ.get('WLT_DISCORD_BOT_TOKEN'),
+            os.environ['WLT_DISCORD_REDIRECT_URI'],args.loopback_test,systemd_credential('membership-bot-token'),
             allowed_discord_user_ids=os.environ.get('WLT_ALLOWED_DISCORD_USER_IDS'))
         service=Service(args.db,config)
     except (KeyError,ValueError,sqlite3.Error,OSError):

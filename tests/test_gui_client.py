@@ -47,10 +47,21 @@ class GuiTests(unittest.TestCase):
         window.saved_file.get.return_value = '/missing/GuildLevelTracker.lua'
         with self.assertRaisesRegex(g.workflow.WorkflowError, 'Use Browse') as caught:
             window._file_text()
-        self.assertIn(
-            str(g.expected_savedvariables_example()),
-            str(caught.exception),
-        )
+        self.assertIn(str(g.expected_savedvariables_example()), str(caught.exception))
+
+    def test_browse_starts_at_forever_account_directory_for_custom_root(self):
+        window = self.window()
+        window.saved_file, window.preferences = Mock(), Mock()
+        window.preferences.select_file.return_value = '/new/GuildLevelTracker.lua'
+        window.refresh, window.update_visibility = Mock(), Mock()
+        window.visibility = {}
+        root = r'D:\Games\World of Warcraft\_forever_'
+        with patch.dict(g.os.environ, {'WOW_LEVEL_TRACKER_WOW_ROOT': root}), \
+             patch.object(g.Path, 'is_dir', return_value=True), \
+             patch.object(g.filedialog, 'askopenfilename', return_value='/new/GuildLevelTracker.lua') as dialog, \
+             patch.object(g, 'read_file', return_value='GuildLevelTrackerDB={characters={}}'):
+            window.choose_file()
+        self.assertEqual(dialog.call_args.kwargs['initialdir'], str(g.Path(root) / 'WTF' / 'Account'))
 
     def test_choose_persists_before_switching_and_resets_visibility(self):
         window = self.window()
@@ -67,25 +78,6 @@ class GuiTests(unittest.TestCase):
         window.saved_file.set.assert_called_once_with('/new/GuildLevelTracker.lua')
         self.assertEqual(window.visibility, {})
         window.update_visibility.assert_called_once()
-
-    def test_browse_starts_at_forever_account_directory_for_custom_root(self):
-        window = self.window()
-        window.saved_file = Mock()
-        window.preferences = Mock()
-        window.preferences.select_file.return_value = '/new/GuildLevelTracker.lua'
-        window.refresh = Mock()
-        window.update_visibility = Mock()
-        window.visibility = {}
-        root = r'D:\Games\World of Warcraft\_forever_'
-        with patch.dict(g.os.environ, {'WOW_LEVEL_TRACKER_WOW_ROOT': root}), \
-             patch.object(g.Path, 'is_dir', return_value=True), \
-             patch.object(g.filedialog, 'askopenfilename', return_value='/new/GuildLevelTracker.lua') as dialog, \
-             patch.object(g, 'read_file', return_value='GuildLevelTrackerDB={characters={}}'):
-            window.choose_file()
-        self.assertEqual(
-            dialog.call_args.kwargs['initialdir'],
-            str(g.Path(root) / 'WTF' / 'Account'),
-        )
 
     def test_json_cache_contract(self):
         raw = g.write_public({'Å|R', 'A|R'})
@@ -351,8 +343,7 @@ class GuiTests(unittest.TestCase):
         for button in window.action_buttons:
             button.state.assert_called_once_with(['disabled'])
         self.assertIn('Choose your GuildLevelTracker.lua', window.empty_label.configure.call_args.kwargs['text'])
-        self.assertIn(str(g.expected_savedvariables_example()),
-                      window.empty_label.configure.call_args.kwargs['text'])
+        self.assertIn(str(g.expected_savedvariables_example()), window.empty_label.configure.call_args.kwargs['text'])
 
     def test_watcher_validates_content_before_change_detection(self):
         for content, expected in (('GuildLevelTrackerDB={characters={}}', True),
@@ -391,11 +382,7 @@ class GuiTests(unittest.TestCase):
             window = g.TrackerWindow(root)
         root.deiconify()
         root.update()
-        width, height = (int(value) for value in root.geometry().split('+')[0].split('x'))
-        # Windows runners may cap the requested width to their desktop work area.
-        self.assertGreaterEqual(width, 800)
-        self.assertLessEqual(width, 1100)
-        self.assertEqual(height, 720)
+        self.assertEqual(root.geometry().split('+')[0], '1100x720')
         self.assertEqual(window.api.get(), g.DEFAULT_RECEIVER)
         self.assertEqual(window.saved_file.get(), '')
         self.assertEqual(window.table.get_children(), ())
@@ -434,31 +421,37 @@ class AutoSyncRecoveryTests(unittest.TestCase):
             window._watch_file()
             window._watch_file()
         self.assertEqual(window.client.sync.call_count, 1)
-        with patch.object(g.time, 'monotonic', return_value=2000):
+        with patch.object(g.time, 'monotonic', return_value=1020):
             window._watch_file()
-        with patch.object(g.time, 'monotonic', return_value=3000):
+        with patch.object(g.time, 'monotonic', return_value=1060):
             window._watch_file()
-        with patch.object(g.time, 'monotonic', return_value=4000):
+        with patch.object(g.time, 'monotonic', return_value=1100):
             window._watch_file()
         self.assertEqual(window.client.sync.call_count, 3)
+        # The unchanged snapshot recovers after a prolonged receiver outage.
+        window.client.sync.return_value = {'sent': 1, 'skipped': 0, 'failed': 0}
+        with patch.object(g.time, 'monotonic', return_value=1360):
+            window._watch_file()
+            window._watch_file()
+        self.assertEqual(window.client.sync.call_count, 4)
         # A new snapshot starts a fresh bounded attempt cycle and can recover.
         window._file_text.return_value = content + '\n'
         window.client.sync.return_value = {'sent': 1, 'skipped': 0, 'failed': 0}
         window.busy = True
         window._watch_file()
-        self.assertEqual(window.client.sync.call_count, 3)
+        self.assertEqual(window.client.sync.call_count, 4)
         window.busy = False
         window._watch_file()
         window._watch_file()
-        self.assertEqual(window.client.sync.call_count, 4)
+        self.assertEqual(window.client.sync.call_count, 5)
         self.assertEqual(window.client.sync.call_args.args[0], content + '\n')
         # Incomplete file does not dispatch, then the completed file recovers.
         window._file_text.return_value = 'GuildLevelTrackerDB={'
         window._watch_file()
-        self.assertEqual(window.client.sync.call_count, 4)
+        self.assertEqual(window.client.sync.call_count, 5)
         window._file_text.return_value = content + '\n\n'
         window._watch_file()
-        self.assertEqual(window.client.sync.call_count, 5)
+        self.assertEqual(window.client.sync.call_count, 6)
         window.client.session.assert_not_called()
 
 

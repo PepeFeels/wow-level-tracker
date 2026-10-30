@@ -158,10 +158,6 @@ class PreviewTests(unittest.TestCase):
                             if size in ((1100, 720), (1403, 925)) and dpi == 100:
                                 self.assertEqual(window.viewport.yview(), (0.0, 1.0))
                             if window.rows and dpi == 100 and size in ((1100, 720), (1403, 925)):
-                                # A clipped row remains reachable through Treeview's
-                                # own vertical scroll; verify that it can be brought fully into view.
-                                window.table.see('1')
-                                root.update_idletasks()
                                 box = window.table.bbox('1')
                                 self.assertTrue(box)
                                 self.assertLessEqual(box[1] + box[3], window.table.winfo_height())

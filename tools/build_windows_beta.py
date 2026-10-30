@@ -4,6 +4,8 @@ Never installs packages, cross-compiles, publishes or changes a service.
 import argparse,hashlib,importlib.metadata,io,json,os,platform,struct,subprocess,sys,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'windows'))
+from product_version import VERSION
 
 def normalize(name):return name.lower().replace('_','-').replace('.','-')
 
@@ -45,13 +47,22 @@ def main():
     if output.exists() or work.exists() or output.is_symlink() or work.is_symlink():
         raise ValueError('Refusing to overwrite any prior build; retain it and use a fresh workspace')
     output.mkdir(parents=True,exist_ok=False);work.mkdir(exist_ok=False)
-    patterns=['test_gui_client.py','test_preview_windows_gui.py','test_gui_preferences.py','test_windows_startup.py','test_sync_recovery.py','test_receiver_settings.py','test_oauth_workflow.py','test_windows_beta.py','test_credential_vault.py',
-        'test_windows_dpapi_client_integration.py','test_install_selection.py','test_profile_paths.py',
+    patterns=['test_installer_safety.py','test_wow_detection.py','test_windows_installer.py','test_gui_client.py','test_preview_windows_gui.py','test_gui_preferences.py','test_windows_startup.py','test_sync_recovery.py','test_receiver_settings.py','test_oauth_workflow.py','test_windows_beta.py','test_credential_vault.py',
+        'test_windows_dpapi_client_integration.py','test_install_selection.py','test_profile_paths.py','test_addon_manager.py','test_immersive_state.py',
+        'test_immersive_controller.py','test_immersive_native.py','test_unregister.py','test_profile_data.py',
         'test_savedvariables.py','test_level_client_candidate.py','test_e2e_code_claim.py','test_enrollment.py','test_discord_publisher.py']
     source_results=run_tests(patterns,work/'native-source-tests.log')
     environment={**os.environ,'PYTHONHASHSEED':'0','SOURCE_DATE_EPOCH':'1609459200','PYTHONNOUSERSITE':'1','PYINSTALLER_CONFIG_DIR':str(work/'cache')}
+    numeric=tuple(int(part) for part in VERSION.split('.'))+(0,)
+    version_file=work/'product-version.txt'
+    version_file.write_text(
+        'VSVersionInfo(ffi=FixedFileInfo(filevers='+repr(numeric)+',prodvers='+repr(numeric)+
+        ',mask=0x3f,flags=0,OS=0x40004,fileType=1,subtype=0,date=(0,0)),kids=['+
+        'StringFileInfo([StringTable("040904B0",[StringStruct("ProductName","WoW Forever Level Tracker"),'+
+        'StringStruct("FileVersion",'+repr(VERSION)+'),StringStruct("ProductVersion",'+repr(VERSION)+')])]),'+
+        'VarFileInfo([VarStruct("Translation",[1033,1200])])])',encoding='utf-8')
     command=[sys.executable,'-I','-B','-m','PyInstaller','--onefile','--windowed','--noupx',
-        '--name','WoWForeverLevelTracker','--paths',str(ROOT), '--paths',str(ROOT/'windows'),
+        '--name','WoWForeverLevelTracker','--version-file',str(version_file),'--paths',str(ROOT), '--paths',str(ROOT/'windows'),
         '--collect-all','tzdata','--hidden-import','ctypes.wintypes',
         '--distpath',str(output),'--workpath',str(work/'pyinstaller'),'--specpath',str(work),
         '--hidden-import','tkinter.ttk',str(ROOT/'windows/gui_client.py')]
@@ -65,10 +76,11 @@ def main():
     os.environ['WLT_TEST_WINDOWS_EXE']=str(exe)
     frozen_results=run_tests(['test_frozen_windows.py'],work/'frozen-acceptance.log')
     sources={}
-    for folder in ('windows','receiver','tests','tools'):
-        for p in sorted((ROOT/folder).glob('*')):
-            if p.is_file():sources[p.relative_to(ROOT).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
-    provenance={'python':platform.python_version(),'platform':platform.platform(),
+    for folder in ('windows','receiver','tests','tools','addon','installer'):
+        for p in sorted((ROOT/folder).rglob('*')):
+            if p.is_file() and '__pycache__' not in p.parts and not p.name.endswith(('.pyc','.before-autosync-fix')):
+                sources[p.relative_to(ROOT).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
+    provenance={'product_version':VERSION,'python':platform.python_version(),'platform':platform.platform(),
         'build_distributions':installed,'source_sha256':sources,'source_tests':source_results,
         'frozen_tests':frozen_results,'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),
         'dependency_lock_sha256':hashlib.sha256((ROOT/'windows/requirements-build.lock').read_bytes()).hexdigest(),

@@ -74,7 +74,8 @@ class DiscordMembership:
             not re.fullmatch(r'[1-9][0-9]{0,19}',str(self.guild_id))):
             raise MembershipUnavailable()
         request=urllib.request.Request(API+'/guilds/'+self.guild_id+'/members/'+str(owner),
-            headers={'Authorization':'Bot '+self.bot_token,'Accept':'application/json'})
+            headers={'Authorization':'Bot '+self.bot_token,'Accept':'application/json',
+                     'User-Agent':'WoWForeverLevelTracker/0.1'})
         started=self.clock()
         try:
             try:response=self.opener.open(request,timeout=SOCKET_TIMEOUT)

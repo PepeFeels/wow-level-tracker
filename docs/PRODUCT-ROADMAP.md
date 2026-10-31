@@ -4,9 +4,12 @@
 
 Discord staging PNG panel source, isolated unit/timer templates and synthetic
 tests are prepared on `feature/v1.1.0`; see
-[Discord staging panel](DISCORD-STAGING-PANEL.md). No Ubuntu installation or
-Discord send has occurred. Host panel comparison, ACL, bot permissions and
-live staging post/edit remain **BLOCKED — MANUAL VERIFICATION REQUIRED**.
+[Discord staging panel](DISCORD-STAGING-PANEL.md). The operator reports an Ubuntu
+staging service and two failed publication attempts. The private state remains
+`pending` without a message ID, and the timer is disabled. Source diagnostics
+now distinguish Discord HTTP errors from uncertain transport outcomes; no new
+Discord request was made for this change. Reconciliation and live post/edit
+acceptance remain **BLOCKED — MANUAL VERIFICATION REQUIRED**.
 
 The latest verified Windows Qt/OAuth staging results and the next-session plan
 are recorded in [the 2026-10-30 checkpoint](DEVELOPMENT-CHECKPOINT-2026-10-30.md).

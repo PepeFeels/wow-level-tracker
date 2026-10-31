@@ -1,5 +1,16 @@
 # Product decisions
 
+## 2026-10-31 — Staging upload diagnostics
+
+- Preserve the one-shot first POST and `pending` state until manual channel
+  reconciliation. Never automatically retry an uncertain POST outcome.
+- Report HTTP status, bounded numeric Discord code and only recognized, safe
+  error messages. Suppress arbitrary response text and transport exception text
+  because either could contain credentials or private data.
+- The operator reports two failed staging publication attempts. A working bot
+  token and channel read access do not establish permission to post, valid
+  multipart acceptance or the outcome of either POST. No cause is confirmed.
+
 ## 2026-10-31 — Discord staging PNG panel candidate
 
 - Reuse the repository PNG renderer and read the OAuth staging SQLite database

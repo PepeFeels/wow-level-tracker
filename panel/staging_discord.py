@@ -20,6 +20,11 @@ from receiver import enrollment
 CHANNEL_ID = "1566027274179055676"
 SNOWFLAKE = re.compile(r"[0-9]{15,25}\Z")
 MAX_CHARACTERS = 80
+SAFE_DISCORD_MESSAGES = {
+    "Invalid Form Body", "401: Unauthorized", "Missing Access",
+    "Missing Permissions", "Unknown Channel", "Unknown Message",
+    "You are being rate limited.",
+}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -120,6 +125,25 @@ def _multipart(image: bytes) -> tuple[bytes, str]:
     return body, f"multipart/form-data; boundary={boundary}"
 
 
+def _http_diagnostic(error: urllib.error.HTTPError) -> str:
+    """Use only bounded, recognized Discord fields; never expose response text."""
+    status = error.code if type(error.code) is int else "unknown"
+    diagnostic = f"HTTP {status}"
+    try:
+        data = json.loads(error.read(4096))
+    except (OSError, ValueError, TypeError):
+        return diagnostic
+    if not isinstance(data, dict):
+        return diagnostic
+    code = data.get("code")
+    if type(code) is int and 0 <= code <= 9999999:
+        diagnostic += f", Discord code {code}"
+    message = data.get("message")
+    if isinstance(message, str) and message in SAFE_DISCORD_MESSAGES:
+        diagnostic += f", {message}"
+    return diagnostic
+
+
 def _send(token: str, image: bytes, message_id: str | None) -> str:
     if not token or any(c.isspace() for c in token):
         raise ValueError("Invalid bot credential")
@@ -132,17 +156,24 @@ def _send(token: str, image: bytes, message_id: str | None) -> str:
         headers={"Authorization": "Bot " + token, "Content-Type": content_type,
                  "Accept": "application/json"},
     )
+    operation = "PATCH" if message_id else "POST"
     try:
         with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
             if response.status not in (200, 201):
-                raise RuntimeError("Discord did not confirm panel update")
+                raise RuntimeError(f"Discord {operation} outcome uncertain: HTTP {response.status}; inspect channel manually")
             reply = json.loads(response.read(65537))
-    except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError) as exc:
-        raise RuntimeError("Discord panel request failed; inspect channel before retry") from None
+    except urllib.error.HTTPError as exc:
+        diagnostic = _http_diagnostic(exc)
+        category = "HTTP rejection" if 400 <= exc.code < 500 else "outcome uncertain after HTTP response"
+        raise RuntimeError(f"Discord {operation} {category}: {diagnostic}; inspect channel manually") from None
+    except (urllib.error.URLError, OSError) as exc:
+        raise RuntimeError(f"Discord {operation} network failure; outcome uncertain, inspect channel manually") from None
+    except ValueError:
+        raise RuntimeError(f"Discord {operation} response invalid; outcome uncertain, inspect channel manually") from None
     if (not isinstance(reply, dict) or reply.get("channel_id") != CHANNEL_ID
             or not isinstance(reply.get("id"), str) or not SNOWFLAKE.fullmatch(reply["id"])
             or (message_id is not None and reply["id"] != message_id)):
-        raise RuntimeError("Discord returned an unexpected message; inspect channel")
+        raise RuntimeError(f"Discord {operation} returned an unexpected message; outcome uncertain, inspect channel manually")
     return reply["id"]
 
 

@@ -56,7 +56,11 @@ class WorkflowTests(unittest.TestCase):
         request=urllib.request.Request(url,headers=headers)
         try:response=urllib.request.build_opener(o.NoRedirect()).open(request,timeout=3)
         except urllib.error.HTTPError as error:response=error
-        with response:return response.code,dict(response.headers),json.load(response)
+        with response:
+            payload=response.read()
+            if response.headers.get_content_type()=='application/json':payload=json.loads(payload)
+            else:payload=payload.decode('utf-8')
+            return response.code,dict(response.headers),payload
     def begin(self):
         poll,verifier=secrets.token_urlsafe(32),secrets.token_urlsafe(32)
         data=self.service.start({'poll_secret':poll,'handoff_challenge':o.proof(verifier)})
@@ -88,6 +92,41 @@ class WorkflowTests(unittest.TestCase):
         with e.database(self.path) as con:
             return {table:[tuple(r) for r in con.execute('SELECT * FROM '+table)] for table in
                 ('characters','character_registrations','client_tokens')}
+    def test_callback_success_page_is_static_and_keeps_oauth_response_contract(self):
+        data,handoff=self.begin()
+        status,browser_headers,_=self.get(data['browser_url'])
+        self.assertEqual(status,302)
+        auth_query=parse_qs(urlsplit(browser_headers['Location']).query)
+        self.provider.expected_challenge=auth_query['code_challenge'][0]
+        self.assertEqual(auth_query['code_challenge_method'],['S256'])
+        cookie_name,cookie_value=browser_headers['Set-Cookie'].split(';',1)[0].split('=',1)
+        query={'state':auth_query['state'][0],'code':'synthetic-code','iss':'https://discord.com'}
+        callback_url=self.config.redirect_uri+'?'+urlencode(query)
+        status,headers,page=self.get(callback_url,cookie_name+'='+cookie_value)
+
+        self.assertEqual(status,200)
+        self.assertEqual(headers['Content-Type'],'text/html; charset=utf-8')
+        self.assertEqual(headers['Cache-Control'],'no-store')
+        self.assertEqual(headers['Referrer-Policy'],'no-referrer')
+        self.assertEqual(headers['X-Content-Type-Options'],'nosniff')
+        self.assertEqual(headers['Set-Cookie'],f'wlt_{data["login_id"]}=; HttpOnly; SameSite=Lax; Path=/oauth/callback; Max-Age=0')
+        csp=headers['Content-Security-Policy']
+        self.assertIn("default-src 'none'",csp)
+        self.assertIn("base-uri 'none'",csp)
+        self.assertIn("form-action 'none'",csp)
+        self.assertIn("frame-ancestors 'none'",csp)
+        self.assertIn("object-src 'none'",csp)
+        self.assertNotIn("'unsafe-inline'",csp)
+        nonce=csp.split("style-src 'nonce-",1)[1].split("'",1)[0]
+        self.assertIn(f'<style nonce="{nonce}">',page)
+        self.assertIn('Discord authentication successful!',page)
+        self.assertIn('Your Discord account has been verified.',page)
+        self.assertIn('You can now return to WoW Forever Level Tracker. This window is no longer needed.',page)
+        self.assertIn('You may close this tab manually.',page)
+        self.assertIn('WoW Forever Level Tracker',page)
+        self.assertNotIn('<script',page.lower())
+        for sensitive in ('synthetic-code',query['state'],data['login_id'],handoff['poll_secret'],handoff['handoff_verifier'],'SYNTHETIC_DISCORD_ACCESS','123'):
+            self.assertNotIn(sensitive,page)
     def test_http_browser_enroll_sync_monotonic_and_private(self):
         self.login();self.client.enroll(self.lua(),'Druid','Realm')
         self.assertEqual(self.client.sync(self.lua(level=20)),{'sent':1,'skipped':0,'failed':0})

@@ -559,10 +559,10 @@ def create_handler(service):
         def setup(self):
             super().setup()
             self.connection.settimeout(10)
-        def reply(self,status,body,headers=None):
-            payload=json.dumps(body).encode()
+        def reply(self,status,body,headers=None,content_type='application/json'):
+            payload=body.encode('utf-8') if isinstance(body,str) else json.dumps(body).encode()
             self.send_response(status)
-            for k,v in {'Content-Type':'application/json','Content-Length':str(len(payload)),
+            for k,v in {'Content-Type':content_type,'Content-Length':str(len(payload)),
                 'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
                 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",**(headers or {})}.items():
                 self.send_header(k,v)
@@ -603,8 +603,13 @@ def create_handler(service):
                 if parsed.path=='/oauth/callback':
                     cookie=SimpleCookie();cookie.load(self.headers.get('Cookie',''))
                     login=service.callback(query,{k:v.value for k,v in cookie.items()})
-                    return self.reply(200,{'status':'login_complete','message':'Return to the Windows client.'},
-                        {'Set-Cookie':'wlt_'+login+'=; HttpOnly; SameSite=Lax; Path=/oauth/callback; Max-Age=0'})
+                    nonce=secrets.token_urlsafe(18)
+                    page=callback_success_page(nonce)
+                    return self.reply(200,page,{
+                        'Set-Cookie':'wlt_'+login+'=; HttpOnly; SameSite=Lax; Path=/oauth/callback; Max-Age=0',
+                        'Content-Security-Policy':"default-src 'none'; style-src 'nonce-"+nonce+
+                            "'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'"},
+                        'text/html; charset=utf-8')
                 raise Denied(404,'not_found')
             except Denied as exc:
                 headers={'Retry-After':str(exc.retry_after)} if exc.retry_after is not None else None
@@ -616,6 +621,44 @@ def create_handler(service):
         def do_GET(self):self.dispatch('GET')
         def do_POST(self):self.dispatch('POST')
     return Handler
+
+
+def callback_success_page(nonce):
+    """Return the static, self-contained browser page shown after OAuth success."""
+    return '''<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Discord authentication successful! | WoW Forever Level Tracker</title>
+  <style nonce="'''+nonce+'''">
+    :root { color-scheme: dark; font-family: Georgia, "Palatino Linotype", serif; background: #101214; color: #eee9dc; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px;
+      background-color: #101214; background-image: repeating-linear-gradient(135deg, #ffffff04 0 1px, transparent 1px 9px); }
+    main { width: min(100%, 560px); text-align: center; padding: clamp(32px, 8vw, 64px) clamp(24px, 7vw, 56px);
+      background: #191b1b; border: 1px solid #74613b; outline: 1px solid #74613b33; outline-offset: 6px;
+      box-shadow: 0 18px 60px #0009; }
+    .brand { margin: 0 0 32px; color: #c6a85e; font: 600 0.76rem/1.4 system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; }
+    .success-mark { width: 54px; height: 54px; margin: 0 auto 24px; display: grid; place-items: center;
+      border: 1px solid #6b956b; border-radius: 50%; color: #a4c99a; font: 28px/1 system-ui, sans-serif; }
+    h1 { margin: 0; color: #f0e5c4; font-size: clamp(1.65rem, 5vw, 2.2rem); font-weight: 500; line-height: 1.2; }
+    .message { margin: 20px 0 0; color: #d5d0c5; font: 1rem/1.65 system-ui, sans-serif; }
+    .instruction { margin: 12px 0 0; color: #aaa69c; font: .92rem/1.6 system-ui, sans-serif; }
+    @media (max-width: 420px) { body { padding: 20px; } main { padding-inline: 22px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="brand">WoW Forever Level Tracker</p>
+    <div class="success-mark" aria-hidden="true">✓</div>
+    <h1>Discord authentication successful!</h1>
+    <p class="message">Your Discord account has been verified.</p>
+    <p class="instruction">You can now return to WoW Forever Level Tracker. This window is no longer needed. You may close this tab manually.</p>
+  </main>
+</body>
+</html>'''
 
 
 def main():

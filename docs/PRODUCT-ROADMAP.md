@@ -7,9 +7,10 @@ tests are prepared on `feature/v1.1.0`; see
 [Discord staging panel](DISCORD-STAGING-PANEL.md). The operator reports an Ubuntu
 staging service and two failed publication attempts. The private state remains
 `pending` without a message ID, and the timer is disabled. Source diagnostics
-now distinguish Discord HTTP errors from uncertain transport outcomes; no new
-Discord request was made for this change. Reconciliation and live post/edit
-acceptance remain **BLOCKED — MANUAL VERIFICATION REQUIRED**.
+now distinguish Discord HTTP errors from uncertain transport outcomes. Ubuntu
+tests identified urllib's default User-Agent as the cause of HTTP 403; the
+staging client now sends an explicit User-Agent for POST and PATCH. Live post/edit
+acceptance remains **BLOCKED — MANUAL VERIFICATION REQUIRED**.
 
 The latest verified Windows Qt/OAuth staging results and the next-session plan
 are recorded in [the 2026-10-30 checkpoint](DEVELOPMENT-CHECKPOINT-2026-10-30.md).

@@ -108,12 +108,14 @@ class StagingPanelTests(unittest.TestCase):
             self.assertEqual(p._send("synthetic-token", b"png", None), "123456789012345678")
             request = build.return_value.open.call_args.args[0]
             self.assertEqual(request.get_method(), "POST")
+            self.assertEqual(request.get_header("User-agent"), "WoWLevelTracker-Staging/0.2.0")
             self.assertTrue(request.full_url.endswith("/channels/" + p.CHANNEL_ID + "/messages"))
             self.assertIn(b'"parse": []', request.data)
             self.assertIn(b"attachment://panel.png", request.data)
             p._send("synthetic-token", b"png", "123456789012345678")
             request = build.return_value.open.call_args.args[0]
             self.assertEqual(request.get_method(), "PATCH")
+            self.assertEqual(request.get_header("User-agent"), "WoWLevelTracker-Staging/0.2.0")
             self.assertTrue(request.full_url.endswith("/messages/123456789012345678"))
 
     def test_discord_http_rejections_report_only_safe_diagnostics(self):

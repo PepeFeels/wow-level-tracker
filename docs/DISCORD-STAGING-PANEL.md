@@ -8,6 +8,12 @@ review it read only on Ubuntu before deployment. The repository renderer
 
 ## Contract and isolation
 
+- The staging HTTP client sends `User-Agent: WoWLevelTracker-Staging/0.2.0`
+  on both POST and PATCH. On Ubuntu, Discord returned HTTP 403 for the same
+  bot token with urllib's default User-Agent and HTTP 200 with this explicit
+  value. The staging POST of a PNG also returned 403. This header addresses
+  the verified client difference; a live POST/PATCH still needs manual
+  verification. The bot token, multipart body and permissions are unchanged.
 - Only `/var/lib/wlt-oauth-staging/staging.db` is read (`mode=ro`). The
   existing enrollment schema is validated; no table is added or migrated.
 - Only active registrations with `is_public=1` and matching original owner

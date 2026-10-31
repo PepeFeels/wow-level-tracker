@@ -7,9 +7,10 @@
 - Report HTTP status, bounded numeric Discord code and only recognized, safe
   error messages. Suppress arbitrary response text and transport exception text
   because either could contain credentials or private data.
-- The operator reports two failed staging publication attempts. A working bot
-  token and channel read access do not establish permission to post, valid
-  multipart acceptance or the outcome of either POST. No cause is confirmed.
+- Ubuntu tests with the same bot token returned HTTP 403 with urllib's default
+  User-Agent and HTTP 200 with `WoWLevelTracker-Staging/0.2.0`. Send that
+  explicit User-Agent from the staging client for both POST and PATCH. Live
+  multipart publication and the outcome of earlier POSTs remain unverified.
 
 ## 2026-10-31 — Discord staging PNG panel candidate
 

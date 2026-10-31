@@ -154,7 +154,7 @@ def _send(token: str, image: bytes, message_id: str | None) -> str:
     request = urllib.request.Request(
         url, data=body, method="PATCH" if message_id else "POST",
         headers={"Authorization": "Bot " + token, "Content-Type": content_type,
-                 "Accept": "application/json"},
+                 "Accept": "application/json", "User-Agent": "WoWLevelTracker-Staging/0.2.0"},
     )
     operation = "PATCH" if message_id else "POST"
     try:

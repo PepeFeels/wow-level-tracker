@@ -8,7 +8,7 @@ import time
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QLabel,
-    QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QProgressBar,
+    QDialog, QDialogButtonBox, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QProgressBar,
     QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from product_version import VERSION
@@ -153,8 +153,7 @@ class ClientWindow(MainWindow):
                 self.feedback.setText('Complete')
         except Exception as error:
             # Existing backend errors are user-safe; never log credentials or raw payloads.
-            self.feedback.setText(str(error) if type(error).__name__ in
-                                  ('WorkflowError', 'SavedVariablesError', 'ValueError') else 'Operation failed; check local setup.')
+            self.feedback.setText(str(error) if (isinstance(error, WorkflowError) or type(error).__name__ in ('SavedVariablesError', 'ValueError')) else 'Operation failed; check local setup.')
             self.retry_count = min(3, self.retry_count + 1)
             self.retry_at = time.monotonic() + (5, 15, 300)[self.retry_count - 1]
 
@@ -373,19 +372,87 @@ class ClientWindow(MainWindow):
         QMessageBox.information(self, 'Sync details', self.feedback.text())
 
 
+class UninstallOptionsDialog(QDialog):
+    """Collect opt-ins only; this dialog never changes files or credentials."""
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle('WoW Forever Level Tracker — uninstall options')
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel('Optional cleanup'))
+        self.remove_data = QCheckBox('Remove this app’s local settings, account credentials and logs')
+        self.remove_addon = QCheckBox('Remove the verified unchanged GuildLevelTracker addon')
+        layout.addWidget(self.remove_data)
+        layout.addWidget(self.remove_addon)
+        note = QLabel('Both are optional. SavedVariables, other addons and server registrations are preserved.')
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        proceed = buttons.addButton('Continue uninstall', QDialogButtonBox.AcceptRole)
+        proceed.clicked.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+
+def run_uninstall_options():
+    """Return success only after explicit approval and successful requested cleanup."""
+    app = QApplication.instance() or QApplication(sys.argv)
+    dialog = UninstallOptionsDialog()
+    try:
+        if dialog.exec() != QDialog.Accepted:
+            return 1
+        from uninstall_options import apply_cleanup
+        apply_cleanup(remove_data=dialog.remove_data.isChecked(),
+                      remove_addon=dialog.remove_addon.isChecked())
+        return 0
+    except (OSError, ValueError, RuntimeError):
+        QMessageBox.critical(None, 'Cleanup stopped',
+                             'Requested cleanup could not be verified or completed. '
+                             'Some requested cleanup may already have completed. '
+                             'Unknown or modified files are preserved. Review before retrying.')
+        return 1
+    finally:
+        dialog.close()
+
+
+def reject_staging(message):
+    QApplication.instance() or QApplication(sys.argv[:1])
+    QMessageBox.critical(None, "Pepe's Level Tracker", message)
+    return 2
+
+
 def main():
     if sys.argv[1:] == ['--version']:
         print(VERSION)
         return 0
+    if sys.argv[1:] in (['--check-timezone'], ['--timezone']):
+        try:
+            from datetime import datetime, timedelta
+            from zoneinfo import ZoneInfo
+            stockholm = ZoneInfo('Europe/Stockholm')
+            winter = datetime(2026, 1, 15, 12, tzinfo=stockholm).utcoffset()
+            summer = datetime(2026, 7, 15, 12, tzinfo=stockholm).utcoffset()
+            return 0 if (winter, summer) == (timedelta(hours=1), timedelta(hours=2)) else 2
+        except (OSError, KeyError, ValueError):
+            return 2
+    if sys.argv[1:] == ['--uninstall-options']:
+        return run_uninstall_options()
+    onboarding = sys.argv[1:] == ['--onboard']
+    background = sys.argv[1:] == ['--background']
     staging_receiver = None
     if sys.argv[1:2] == ['--staging-receiver']:
         local_data = os.environ.get('LOCALAPPDATA')
         if len(sys.argv) != 3 or not local_data or not Path(local_data).is_absolute():
-            print('Staging requires one explicit receiver and a Windows profile.', file=sys.stderr)
-            return 2
-        staging_receiver = sys.argv[2]
+            return reject_staging('Staging requires one explicit HTTPS receiver and a Windows profile.')
+        try:
+            staging_receiver = QtBackend._staging_origin(sys.argv[2])
+        except (WorkflowError, ValueError):
+            return reject_staging('Invalid staging receiver. Use a separate HTTPS origin; '
+                                  'the production receiver is forbidden.')
     elif any(arg.startswith('--staging') for arg in sys.argv[1:]):
-        print('Staging requires --staging-receiver and one explicit HTTPS origin.', file=sys.stderr)
+        return reject_staging('Staging requires --staging-receiver and one explicit HTTPS origin.')
+    elif sys.argv[1:] not in ([], ['--onboard'], ['--background'], ['--check-ui']) and not (
+            len(sys.argv) == 3 and sys.argv[1] == '--capture-ui'):
+        print('Unsupported Qt client arguments.', file=sys.stderr)
         return 2
     app = QApplication(sys.argv)
     app.setStyle('Fusion')
@@ -411,7 +478,7 @@ def main():
         return 0
     try:
         if staging_receiver is None:
-            backend = QtBackend()
+            backend = QtBackend(defer_profile_creation=onboarding)
         else:
             profile = Path(os.environ['LOCALAPPDATA']) / 'WoWForeverLevelTracker-Staging'
             backend = QtBackend(profile=profile, staging_receiver=staging_receiver)
@@ -420,7 +487,9 @@ def main():
         QMessageBox.critical(None, "Pepe's Level Tracker", str(error))
         instance.close()
         return 1
-    if sys.argv[1:] != ['--background'] or window.tray is None:
+    if onboarding:
+        window.select_page(2)
+    if not background or window.tray is None:
         window.show()
     try:
         return app.exec()

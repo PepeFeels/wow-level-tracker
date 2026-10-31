@@ -218,6 +218,52 @@ class QtClientTests(unittest.TestCase):
         finally:
             window.close()
 
+    def test_request_error_is_displayed_but_unknown_exception_is_sanitized(self):
+        from browser_client import RequestError
+
+        backend = FakeBackend()
+        window = self.make_window(backend)
+        try:
+            def denied(*, automatic=False):
+                raise RequestError('Discord membership could not be checked; try again later.', 403)
+
+            backend.sync = denied
+            window.sync_button.click()
+
+            with self.assertRaises(RequestError):
+                window.pending[0].result(timeout=2)
+
+            window.poll_work()
+
+            self.assertIn('Discord membership could not be checked', window.feedback.text())
+            self.assertTrue(window.sync_button.isEnabled())
+        finally:
+            window.close()
+
+        backend = FakeBackend()
+        window = self.make_window(backend)
+        try:
+            secret = 'SYNTHETIC_INTERNAL_SECRET'
+
+            def internal_failure(*, automatic=False):
+                raise RuntimeError(secret)
+
+            backend.sync = internal_failure
+            window.sync_button.click()
+
+            with self.assertRaises(RuntimeError):
+                window.pending[0].result(timeout=2)
+
+            window.poll_work()
+
+            self.assertNotIn(secret, window.feedback.text())
+            self.assertEqual(
+                window.feedback.text(),
+                'Operation failed; check local setup.'
+            )
+            self.assertTrue(window.sync_button.isEnabled())
+        finally:
+            window.close()
     def test_tray_pause_and_resume_use_preference_binding(self):
         from PySide6.QtWidgets import QSystemTrayIcon
         backend = FakeBackend()
@@ -453,10 +499,252 @@ class QtClientTests(unittest.TestCase):
 
     def test_incomplete_staging_command_exits_before_gui_or_profile(self):
         import qt_client
-        with patch.object(sys, 'argv', ['qt_client.py', '--staging-receiver']):
+        from receiver_settings import DEFAULT_RECEIVER
+        with tempfile.TemporaryDirectory() as folder:
+            local_data = Path(folder)
+            existing = local_data / 'WoWForeverLevelTracker-Staging'
+            existing.mkdir()
+            marker = existing / 'synthetic-sentinel'
+            marker.write_text('preserve', encoding='utf-8')
+            cases = (
+                ['--staging-receiver'], ['--staging-mode'],
+                ['--staging-receiver=https://staging.example.invalid'],
+                ['--staging-receiver', 'https://staging.example.invalid', '--background'],
+                ['--staging-receiver', DEFAULT_RECEIVER],
+                ['--staging-receiver', DEFAULT_RECEIVER.upper().replace('HTTPS', 'https')],
+                ['--staging-receiver', 'http://staging.example.invalid'],
+                ['--staging-receiver', 'https://staging.example.invalid/path'],
+                ['--staging-receiver', 'https://synthetic-secret@staging.example.invalid'],
+            )
+            for arguments in cases:
+                with self.subTest(arguments=arguments), \
+                     patch.dict('os.environ', {'LOCALAPPDATA': folder}), \
+                     patch.object(sys, 'argv', ['qt_client.py', *arguments]), \
+                     patch.object(qt_client, 'QApplication') as app, \
+                     patch.object(qt_client.QMessageBox, 'critical') as error_box, \
+                     patch.object(qt_client.QtBackend, '__init__', return_value=None) as backend, \
+                     patch.object(qt_client, 'ClientWindow') as window, \
+                     patch.object(qt_client, 'SingleInstance') as instance:
+                    self.assertEqual(qt_client.main(), 2)
+                    app.instance.assert_called_once_with()
+                    error_box.assert_called_once()
+                    self.assertNotIn('synthetic-secret', str(error_box.call_args))
+                    backend.assert_not_called()
+                    window.assert_not_called()
+                    instance.assert_not_called()
+                    self.assertEqual(marker.read_text(encoding='utf-8'), 'preserve')
+                    self.assertFalse((local_data / 'WoWForeverLevelTracker').exists())
+
+            existing.rename(local_data / 'preserved-synthetic-profile')
+            with patch.dict('os.environ', {'LOCALAPPDATA': folder}), \
+                 patch.object(sys, 'argv', ['qt_client.py', '--staging-receiver', DEFAULT_RECEIVER]), \
+                 patch.object(qt_client, 'QApplication'), \
+                 patch.object(qt_client.QMessageBox, 'critical'):
+                self.assertEqual(qt_client.main(), 2)
+            self.assertFalse(existing.exists())
+            self.assertEqual((local_data / 'preserved-synthetic-profile' / marker.name)
+                             .read_text(encoding='utf-8'), 'preserve')
+
+    def test_valid_staging_command_reaches_only_staging_backend(self):
+        import qt_client
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.dict('os.environ', {'LOCALAPPDATA': folder}), \
+             patch.object(sys, 'argv', ['qt_client.py', '--staging-receiver',
+                                       'https://staging.example.invalid']), \
+             patch.object(qt_client, 'QApplication', return_value=app), \
+             patch.object(qt_client.QtBackend, '__init__', return_value=None) as backend, \
+             patch.object(qt_client, 'ClientWindow') as window, \
+             patch.object(qt_client, 'SingleInstance') as instance, \
+             patch.object(qt_client.QMessageBox, 'critical') as error_box, \
+             patch.object(app, 'exec', return_value=0):
+            self.assertEqual(qt_client.main(), 0)
+            backend.assert_called_once_with(
+                profile=Path(folder) / 'WoWForeverLevelTracker-Staging',
+                staging_receiver='https://staging.example.invalid')
+            window.assert_called_once()
+            instance.return_value.close.assert_called_once()
+            error_box.assert_not_called()
+            self.assertFalse((Path(folder) / 'WoWForeverLevelTracker').exists())
+
+    def test_timezone_command_exits_before_gui_or_profile(self):
+        import qt_client
+        from datetime import timedelta, tzinfo
+        class Stockholm(tzinfo):
+            def utcoffset(self, value):
+                return timedelta(hours=1 if value.month == 1 else 2)
+            def dst(self, value):
+                return timedelta(0)
+        for command in ('--check-timezone', '--timezone'):
+            with self.subTest(command=command), \
+                 patch.object(sys, 'argv', ['qt_client.py', command]), \
+                 patch.object(qt_client, 'QApplication') as app, \
+                 patch.object(qt_client, 'QtBackend') as backend:
+                with patch('zoneinfo.ZoneInfo', return_value=Stockholm()):
+                    self.assertEqual(qt_client.main(), 0)
+                with patch('zoneinfo.ZoneInfo', side_effect=KeyError('missing')):
+                    self.assertEqual(qt_client.main(), 2)
+                app.assert_not_called()
+                backend.assert_not_called()
+
+    def test_uninstall_argument_dispatches_before_normal_client(self):
+        import qt_client
+        for result in (0, 1):
+            with self.subTest(result=result), \
+                 patch.object(sys, 'argv', ['qt_client.py', '--uninstall-options']), \
+                 patch.object(qt_client, 'run_uninstall_options', return_value=result) as dialog, \
+                 patch.object(qt_client, 'QtBackend') as backend, \
+                 patch.object(qt_client, 'SingleInstance') as instance:
+                self.assertEqual(qt_client.main(), result)
+                dialog.assert_called_once_with()
+                backend.assert_not_called()
+                instance.assert_not_called()
+        with patch.object(sys, 'argv', ['qt_client.py', '--uninstall-options', '--background']), \
+             patch.object(qt_client, 'QtBackend') as backend:
             self.assertEqual(qt_client.main(), 2)
-        with patch.object(sys, 'argv', ['qt_client.py', '--staging-mode']):
-            self.assertEqual(qt_client.main(), 2)
+            backend.assert_not_called()
+
+    def test_onboard_selects_setup_without_backend_operations(self):
+        import qt_client
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        with patch.object(sys, 'argv', ['qt_client.py', '--onboard']), \
+             patch.object(qt_client, 'QApplication', return_value=app), \
+             patch.object(qt_client, 'QtBackend') as backend, \
+             patch.object(qt_client, 'ClientWindow') as window_type, \
+             patch.object(qt_client, 'SingleInstance') as instance, \
+             patch.object(app, 'exec', return_value=0):
+            self.assertEqual(qt_client.main(), 0)
+            backend.assert_called_once_with(defer_profile_creation=True)
+            window = window_type.return_value
+            window.select_page.assert_called_once_with(2)
+            window.show.assert_called_once_with()
+            instance.return_value.close.assert_called_once_with()
+            self.assertEqual(backend.return_value.mock_calls, [])
+
+    def test_normal_and_background_start_keep_existing_visibility(self):
+        import qt_client
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        for arguments, visible in (([], True), (['--background'], False)):
+            with self.subTest(arguments=arguments), \
+                 patch.object(sys, 'argv', ['qt_client.py', *arguments]), \
+                 patch.object(qt_client, 'QApplication', return_value=app), \
+                 patch.object(qt_client, 'QtBackend'), \
+                 patch.object(qt_client, 'ClientWindow') as window_type, \
+                 patch.object(qt_client, 'SingleInstance'), \
+                 patch.object(app, 'exec', return_value=0):
+                self.assertEqual(qt_client.main(), 0)
+                window = window_type.return_value
+                self.assertEqual(window.show.call_count, int(visible))
+                window.select_page.assert_not_called()
+
+    def test_onboard_backend_does_not_create_profile_until_explicit_action(self):
+        from qt_backend import QtBackend
+        from gui_preferences import GuiPreferences
+        class Settings:
+            def current(self):
+                return 'https://example.invalid'
+            def client(self, receiver):
+                return object()
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder) / 'product-profile'
+            backend = QtBackend(profile, settings=Settings(), preferences=GuiPreferences(profile),
+                                startup=object(), defer_profile_creation=True)
+            self.assertFalse(profile.exists())
+            backend.set_automatic(False)
+            self.assertTrue((profile / '.wlt-profile-owner').is_file())
+            self.assertFalse(backend.automatic())
+
+    def test_onboard_existing_owned_profile_is_read_only_and_foreign_profile_refused(self):
+        from qt_backend import QtBackend
+        from gui_preferences import GuiPreferences
+        from profile_data import OWNER, MARKER
+        class Settings:
+            def current(self):
+                return 'https://example.invalid'
+            def client(self, receiver):
+                return object()
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder) / 'product-profile'
+            profile.mkdir()
+            (profile / MARKER).write_bytes(OWNER)
+            (profile / 'gui_preferences.json').write_text('{"auto_sync":false}', encoding='utf-8')
+            def snapshot():
+                return {p.name: p.read_bytes() for p in profile.iterdir()}
+            before = snapshot()
+            QtBackend(profile, settings=Settings(), preferences=GuiPreferences(profile),
+                      startup=object(), defer_profile_creation=True)
+            self.assertEqual(snapshot(), before)
+            for marker in (b'foreign', b'WoWForeverLevelTracker.Profile.v2-tampered'):
+                with self.subTest(marker=marker):
+                    (profile / MARKER).write_bytes(marker)
+                    before = snapshot()
+                    with self.assertRaises(ValueError):
+                        QtBackend(profile, settings=Settings(), preferences=GuiPreferences(profile),
+                                  startup=object(), defer_profile_creation=True)
+                    self.assertEqual(snapshot(), before)
+            (profile / MARKER).unlink()
+            before = snapshot()
+            with self.assertRaises(ValueError):
+                QtBackend(profile, settings=Settings(), preferences=GuiPreferences(profile),
+                          startup=object(), defer_profile_creation=True)
+            self.assertEqual(snapshot(), before)
+
+    def test_onboard_redirected_profile_is_refused_without_writes(self):
+        from qt_backend import QtBackend
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder) / 'redirected'
+            with patch('qt_backend.ordinary_path', return_value=False):
+                with self.assertRaises(ValueError):
+                    QtBackend(profile, defer_profile_creation=True)
+            self.assertFalse(profile.exists())
+
+    def test_uninstall_dialog_requires_explicit_acceptance_and_cleanup_success(self):
+        import qt_client
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        for action, expected in (('close', 1), ('reject', 1), ('accept', 0)):
+            with self.subTest(action=action), patch('uninstall_options.apply_cleanup') as cleanup:
+                dialog = qt_client.UninstallOptionsDialog()
+                with patch.object(qt_client, 'UninstallOptionsDialog', return_value=dialog):
+                    QTimer.singleShot(0, getattr(dialog, action))
+                    self.assertEqual(qt_client.run_uninstall_options(), expected)
+                if action == 'accept':
+                    cleanup.assert_called_once_with(remove_data=False, remove_addon=False)
+                else:
+                    cleanup.assert_not_called()
+        with patch('uninstall_options.apply_cleanup', side_effect=ValueError('synthetic failure')) as cleanup, \
+             patch.object(qt_client.QMessageBox, 'critical') as error_box:
+            dialog = qt_client.UninstallOptionsDialog()
+            dialog.remove_data.setChecked(True)
+            dialog.remove_addon.setChecked(True)
+            with patch.object(qt_client, 'UninstallOptionsDialog', return_value=dialog):
+                QTimer.singleShot(0, dialog.accept)
+                self.assertEqual(qt_client.run_uninstall_options(), 1)
+            cleanup.assert_called_once_with(remove_data=True, remove_addon=True)
+            error_box.assert_called_once()
+            self.assertIn('may already have completed', error_box.call_args.args[2])
+
+    def test_uninstall_cleanup_only_invokes_explicit_product_choices(self):
+        import uninstall_options
+        with patch.object(uninstall_options, 'cleanup') as data, \
+             patch.object(uninstall_options, 'preflight_cleanup') as data_preflight, \
+             patch.object(uninstall_options, 'AddonManager') as addon, \
+             patch.object(uninstall_options, 'GuiPreferences') as preferences:
+            uninstall_options.apply_cleanup()
+            data.assert_not_called()
+            data_preflight.assert_not_called()
+            addon.assert_not_called()
+            preferences.assert_not_called()
+            preferences.return_value.wow_root.return_value = 'C:/SyntheticWoW'
+            uninstall_options.apply_cleanup(remove_data=True, remove_addon=True)
+            addon.return_value.uninstall.assert_called_once_with(confirmed=True)
+            addon.return_value.preflight_uninstall.assert_called_once_with()
+            data_preflight.assert_called_once_with()
+            data.assert_called_once_with(confirmed=True)
 
 
 if __name__ == '__main__':

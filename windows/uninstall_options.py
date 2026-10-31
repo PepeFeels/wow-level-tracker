@@ -5,7 +5,26 @@ from tkinter import ttk, messagebox
 from addon_manager import AddonManager
 from bundled_addon import MANIFEST, PIN
 from gui_preferences import GuiPreferences
-from profile_data import cleanup, profile_root
+from profile_data import cleanup, preflight_cleanup, profile_root
+
+
+def apply_cleanup(*, remove_data=False, remove_addon=False):
+    """Preflight both choices, then apply them; partial cleanup can still occur on error."""
+    manager = None
+    if remove_addon:
+        game = GuiPreferences(profile_root()).wow_root()
+        if not game:
+            raise ValueError('No verified game selection. Addon preserved.')
+        manager = AddonManager(game, MANIFEST, PIN)
+        manager.preflight_uninstall()
+    if remove_data:
+        preflight_cleanup()
+    # Each operation rechecks its own safety conditions. This is not an atomic
+    # transaction: a later failure can leave the first requested choice complete.
+    if manager is not None:
+        manager.uninstall(confirmed=True)
+    if remove_data:
+        cleanup(confirmed=True)
 
 
 def main():
@@ -25,16 +44,11 @@ def main():
               wraplength=500).pack(anchor='w', pady=8)
     def proceed():
         try:
-            if remove_addon.get():
-                game = GuiPreferences(profile_root()).wow_root()
-                if not game:
-                    raise ValueError('No verified game selection. Addon preserved.')
-                AddonManager(game, MANIFEST, PIN).uninstall(confirmed=True)
-            if remove_data.get():
-                cleanup(confirmed=True)
+            apply_cleanup(remove_data=remove_data.get(), remove_addon=remove_addon.get())
         except (OSError, ValueError, RuntimeError):
             messagebox.showerror('Cleanup stopped',
                                  'Requested cleanup could not be verified or completed. '
+                                 'Some requested cleanup may already have completed. '
                                  'Unknown/modified files are preserved. Review before retrying.', parent=root)
             return
         result[0] = 0

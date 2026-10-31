@@ -29,9 +29,8 @@ def ensure_owned(root=None):
     return root
 
 
-def cleanup(*, confirmed=False, root=None, store=STORE):
-    if not confirmed:
-        raise ValueError('Separate local data removal confirmation required')
+def preflight_cleanup(*, root=None):
+    """Validate exact owned destinations without changing files or credentials."""
     expected = profile_root().absolute()
     root = expected if root is None else Path(root).absolute()
     if root != expected or not ordinary_path(root) or read_regular(root / MARKER, 128) != OWNER:
@@ -65,6 +64,13 @@ def cleanup(*, confirmed=False, root=None, store=STORE):
     for path in files:
         if not ordinary_path(path) or (path.exists() and not path.is_file()):
             raise ValueError('Unsafe product file; nothing removed')
+    return root, files, credential_paths, directories
+
+
+def cleanup(*, confirmed=False, root=None, store=STORE):
+    if not confirmed:
+        raise ValueError('Separate local data removal confirmation required')
+    root, files, credential_paths, directories = preflight_cleanup(root=root)
     for path in credential_paths:
         store.native().delete(target(path))  # Exact product targets only; never enumerate credentials.
     for path in files:
@@ -81,6 +87,6 @@ def cleanup(*, confirmed=False, root=None, store=STORE):
     # Keep ownership marker with any unknown files; remove only an otherwise-empty root.
     if not ordinary_path(root):
         raise ValueError('Product data redirected; cleanup stopped')
-    if set(root.iterdir()) == {root / MARKER}:
+    if set(root.iterdir()) == {root / MARKER} and read_regular(root / MARKER, 128) == OWNER:
         (root / MARKER).unlink()
         root.rmdir()

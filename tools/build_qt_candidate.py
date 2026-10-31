@@ -5,6 +5,7 @@ Runs no installer, network login, game operation or profile migration.
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import importlib.metadata
 import json
 import os
 from pathlib import Path
@@ -16,13 +17,23 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'windows'))
+sys.path.insert(0, str(ROOT / 'tools'))
 from addon_manager import FILES, digest, read_regular, trusted_manifest
 from bundled_addon import MANIFEST, PIN
 from product_version import PRODUCT_NAME, VERSION
 from wow_detection import ordinary_path
+from build_windows_beta import run_tests
+from qt_provenance import COMMANDS, locked_versions, source_hashes, validate_candidate
 
 CLASSES = ('druid', 'hunter', 'mage', 'paladin', 'priest', 'rogue',
            'shaman', 'warlock', 'warrior')
+SOURCE_TESTS = ('test_qt_client.py', 'test_uninstall_options.py',
+                'test_profile_data.py', 'test_addon_manager.py',
+                'test_installer_safety.py', 'test_windows_installer.py',
+                'test_windows_startup.py', 'test_gui_preferences.py',
+                'test_receiver_settings.py', 'test_oauth_workflow.py',
+                'test_windows_dpapi_client_integration.py',
+                'test_qt_provenance.py')
 
 
 def allowed_data():
@@ -38,11 +49,39 @@ def allowed_data():
     return items
 
 
-def validate_inputs():
-    if os.name != 'nt' or struct.calcsize('P') != 8 or sys.version_info[:2] != (3, 12):
-        raise ValueError('Native Windows x64 with Python 3.12 required')
+def has_frozen_timezone(members):
+    return any(name.replace('\\', '/').lower() == 'tzdata/zoneinfo/europe/stockholm'
+               for name in members)
+
+
+def pyinstaller_command(work, dist):
+    command = [sys.executable, '-I', '-B', '-m', 'PyInstaller', '--onefile', '--windowed',
+               '--noupx', '--name', 'PepeLevelTrackerQt',
+               '--version-file', str(work / 'product-version.txt'),
+               '--paths', str(ROOT / 'windows'), '--collect-all', 'tzdata',
+               '--hidden-import', 'ctypes.wintypes',
+               '--distpath', str(dist), '--workpath', str(work / 'pyinstaller'),
+               '--specpath', str(work)]
+    for source, destination in allowed_data():
+        command += ['--add-data', str(source) + ';' + destination]
+    command.append(str(ROOT / 'windows' / 'qt_client.py'))
+    return command
+
+
+def validate_inputs(expected_python='3.12.10'):
+    if (os.name != 'nt' or struct.calcsize('P') != 8 or
+            platform.machine().lower() not in ('amd64', 'x86_64') or
+            sys.version_info[:2] != (3, 12) or platform.python_version() != expected_python):
+        raise ValueError('Native Windows x64 with the declared CPython 3.12 patch required')
     if sys.prefix == sys.base_prefix or os.environ.get('PYTHONPATH'):
         raise ValueError('Use an isolated Qt build venv without PYTHONPATH')
+    if 'include-system-site-packages = false' not in (Path(sys.prefix) / 'pyvenv.cfg').read_text().lower():
+        raise ValueError('Qt build venv must exclude system site packages')
+    locked = locked_versions(ROOT)
+    installed = {item.metadata['Name'].lower().replace('_', '-').replace('.', '-'): item.version
+                 for item in importlib.metadata.distributions()}
+    if set(installed) - set(locked) - {'pip'} or any(installed.get(name) != version for name, version in locked.items()):
+        raise ValueError('Qt build dependencies differ from the pinned lock')
     import PyInstaller
     import PySide6
     if not PyInstaller.__version__.startswith('6.'):
@@ -61,7 +100,7 @@ def validate_inputs():
             raise ValueError('Missing, redirected or foreign Qt resource: ' + str(source))
         if destination.startswith('addon/') and source.name not in FILES:
             raise ValueError('Unknown addon payload refused')
-    return PyInstaller.__version__, PySide6.__version__
+    return PyInstaller.__version__, PySide6.__version__, installed
 
 
 def version_resource(path):
@@ -81,26 +120,25 @@ def version_resource(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tag', default='qt-dev-' + datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S'))
+    parser.add_argument('--expected-python', default='3.12.10')
     args = parser.parse_args()
     if not re.fullmatch(r'qt-dev-[0-9]{8}-[0-9]{6}(?:-[a-z0-9]+)?', args.tag):
         raise ValueError('Use a unique qt-dev-YYYYMMDD-HHMMSS tag')
-    pyinstaller_version, pyside_version = validate_inputs()
+    pyinstaller_version, pyside_version, installed = validate_inputs(args.expected_python)
+    sys.path.insert(0, str(ROOT))
+    assets = tuple(source for source, _ in allowed_data())
+    sources = source_hashes(ROOT, assets=assets)
     output = ROOT / 'build' / 'qt-candidates' / args.tag
     if output.exists() or output.is_symlink():
         raise ValueError('Refusing to overwrite an existing Qt candidate')
     output.mkdir(parents=True, exist_ok=False)
     dist, work = output / 'dist', output / 'work'
     work.mkdir()
+    source_results = run_tests(SOURCE_TESTS, work / 'native-source-tests.log')
+    if source_hashes(ROOT, assets=assets) != sources:
+        raise ValueError('Qt sources changed during native source tests')
     version_resource(work / 'product-version.txt')
-    command = [sys.executable, '-I', '-B', '-m', 'PyInstaller', '--onefile', '--windowed',
-               '--noupx', '--name', 'PepeLevelTrackerQt',
-               '--version-file', str(work / 'product-version.txt'),
-               '--paths', str(ROOT / 'windows'), '--hidden-import', 'ctypes.wintypes',
-               '--distpath', str(dist), '--workpath', str(work / 'pyinstaller'),
-               '--specpath', str(work)]
-    for source, destination in allowed_data():
-        command += ['--add-data', str(source) + ';' + destination]
-    command.append(str(ROOT / 'windows' / 'qt_client.py'))
+    command = pyinstaller_command(work, dist)
     environment = {**os.environ, 'PYTHONNOUSERSITE': '1',
                    'PYINSTALLER_CONFIG_DIR': str(work / 'cache')}
     with (work / 'pyinstaller.log').open('w', encoding='utf-8') as log:
@@ -118,24 +156,44 @@ def main():
         raise ValueError('Missing frozen resources: ' + ', '.join(missing))
     if not any(name.lower().endswith('platforms\\qwindows.dll') for name in members):
         raise ValueError('Qt Windows platform plugin missing')
+    if not has_frozen_timezone(members):
+        raise ValueError('Frozen Europe/Stockholm timezone data missing')
     if any(name.lower().endswith(('.dpapi', '.token', '.sqlite', '.db')) or 'guildos' in name.lower()
            for name in members):
         raise ValueError('Forbidden user data or foreign addon in frozen archive')
     subprocess.run([str(exe), '--check-ui'], cwd=output, timeout=120, check=True)
+    subprocess.run([str(exe), '--check-timezone'], cwd=output,
+                   env={**environment, 'PYTHONTZPATH': ''}, timeout=120, check=True)
     screenshot = work / 'frozen-ui.png'
     subprocess.run([str(exe), '--capture-ui', str(screenshot)], cwd=output,
                    timeout=120, check=True)
     if not screenshot.is_file():
         raise ValueError('Frozen Qt screenshot missing')
+    os.environ['WLT_TEST_QT_EXE'] = str(exe)
+    frozen_results = run_tests(['test_frozen_qt_commands.py'], work / 'frozen-acceptance.log')
+    if frozen_results['tests'] != len(COMMANDS):
+        raise ValueError('Required frozen Qt command suite is incomplete')
+    if source_hashes(ROOT, assets=assets) != sources:
+        raise ValueError('Qt sources changed during native frozen tests')
     sha = hashlib.sha256(exe.read_bytes()).hexdigest()
     (dist / 'SHA256SUMS.txt').write_text(sha + '  ' + exe.name + '\n', encoding='ascii')
-    evidence = {'version': VERSION, 'python': platform.python_version(),
+    evidence = {'schema': 1, 'client_type': 'Qt', 'product_version': VERSION,
+                'python': platform.python_version(), 'platform': platform.platform(),
                 'pyinstaller': pyinstaller_version, 'pyside6': pyside_version,
+                'build_distributions': installed,
                 'exe_sha256': sha, 'exe_bytes': exe.stat().st_size,
                 'assets': sorted(required), 'qt_plugin': 'platforms/qwindows.dll',
-                'frozen_smoke': 'passed; offline UI only',
+                'asset_sources': sorted(source.relative_to(ROOT).as_posix() for source in assets),
+                'source_sha256': sources, 'source_tests': source_results,
+                'frozen_tests': frozen_results,
+                'frozen_commands': {name: 'passed' for name in COMMANDS},
+                'source_test_log_sha256': hashlib.sha256((work / 'native-source-tests.log').read_bytes()).hexdigest(),
+                'frozen_test_log_sha256': hashlib.sha256((work / 'frozen-acceptance.log').read_bytes()).hexdigest(),
+                'dependency_lock_sha256': hashlib.sha256((ROOT / 'windows' / 'requirements-qt-build.lock').read_bytes()).hexdigest(),
                 'source': 'windows/qt_client.py', 'status': 'unshipped development candidate'}
-    (work / 'evidence.json').write_text(json.dumps(evidence, indent=2) + '\n', encoding='utf-8')
+    provenance = work / 'provenance.json'
+    provenance.write_text(json.dumps(evidence, indent=2) + '\n', encoding='utf-8')
+    validate_candidate(exe, provenance, root=ROOT, assets=assets)
     print(exe)
     print('version=' + VERSION)
     print('sha256=' + sha)

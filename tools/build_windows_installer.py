@@ -31,6 +31,8 @@ def validate_candidate(candidate, evidence):
     proof = json.loads(evidence.read_text(encoding='utf-8'))
     if not isinstance(proof, dict) or not isinstance(proof.get('source_sha256'), dict):
         raise ValueError('Invalid native build provenance')
+    if proof.get('client_type') not in (None, 'Tk'):
+        raise ValueError('Qt installer integration is not enabled')
     if proof.get('product_version') != VERSION or proof.get('exe_sha256') != digest(candidate):
         raise ValueError('Candidate version or checksum does not match native provenance')
     if candidate.read_bytes()[:2] != b'MZ':

@@ -161,11 +161,15 @@ class AddonManager:
             raise OSError('Addon transaction rolled back; backup at ' + str(backup)) from failure
         return {'state': 'files-installed', 'game_loaded': False, 'backup': str(backup)}
 
+    def preflight_uninstall(self, *, known_manifests=()):
+        """Read-only ownership and path check before a confirmed removal."""
+        if not self.owned((*known_manifests, (self.raw, digest(self.raw)))):
+            raise ValueError('Unknown or modified addon preserved')
+
     def uninstall(self, *, known_manifests=(), confirmed=False):
         if not confirmed:
             raise ValueError('Separate addon removal confirmation required')
-        if not self.owned((*known_manifests, (self.raw, digest(self.raw)))):
-            raise ValueError('Unknown or modified addon preserved')
+        self.preflight_uninstall(known_manifests=known_manifests)
         # Back up before any removal, and restore previous removals on a lock/error.
         before = {name: read_regular(self.target / name) for name in (*FILES, MARKER)}
         backup = Path(tempfile.mkdtemp(prefix='.wlt-backup-', dir=self.target.parent))

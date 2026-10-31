@@ -52,6 +52,12 @@ class InstallerTests(unittest.TestCase):
                 with self.assertRaises(ValueError): builder.validate_candidate(self.exe, self.evidence)
                 self.proof = old
 
+    def test_qt_evidence_is_not_yet_accepted_by_installer_builder(self):
+        self.proof['client_type'] = 'Qt'
+        self.write()
+        with self.assertRaisesRegex(ValueError, 'Qt installer integration is not enabled'):
+            builder.validate_candidate(self.exe, self.evidence)
+
     def test_installer_policy_has_no_game_or_profile_deletion(self):
         text = (ROOT/'installer/WoWForeverLevelTracker.iss').read_text()
         for required in ('PrivilegesRequired=lowest','MinVersion=10.0','ArchitecturesAllowed=x64os',

@@ -11,6 +11,7 @@ import browser_client as workflow
 from credential_manager import STORE
 from gui_preferences import GuiPreferences
 from profile_data import ensure_owned, profile_root
+from wow_detection import ordinary_path
 from receiver_settings import ReceiverSettings
 from receiver_settings import DEFAULT_RECEIVER
 from savedvariables import read_file, read_database, characters_from_database
@@ -23,10 +24,14 @@ from bundled_addon import MANIFEST, PIN
 
 class QtBackend:
     def __init__(self, profile=None, *, settings=None, preferences=None, startup=None,
-                 staging_receiver=None):
+                 staging_receiver=None, defer_profile_creation=False):
         self.staging = staging_receiver is not None
         staging_origin = self._staging_origin(staging_receiver) if self.staging else None
-        self.profile = ensure_owned(profile if profile is not None else profile_root())
+        self.profile = Path(profile if profile is not None else profile_root())
+        if not defer_profile_creation or self.profile.exists():
+            self.profile = ensure_owned(self.profile)
+        elif not ordinary_path(self.profile):
+            raise ValueError('Linked product profile refused')
         self.settings = settings or ReceiverSettings(self.profile, load=STORE.load, save=STORE.save)
         self.preferences = preferences or GuiPreferences(self.profile)
         self.startup = startup or Startup(arguments=('--background',))
@@ -38,6 +43,9 @@ class QtBackend:
         # migrating or rewriting credentials.
         self.client = self.settings.client(self.receiver)
         self.observer = StableSnapshot()
+
+    def _ensure_profile(self):
+        ensure_owned(self.profile)
 
     def session_user(self):
         try:
@@ -52,6 +60,7 @@ class QtBackend:
         return validate_installation(saved)
 
     def choose_installation(self, path):
+        self._ensure_profile()
         return self.preferences.select_installation(path)
 
     def discover_installations(self):
@@ -66,6 +75,7 @@ class QtBackend:
     def choose_savedvariables(self, path):
         text = read_file(path)
         records = characters_from_database(read_database(text))
+        self._ensure_profile()
         self.preferences.select_file(path)
         self.observer = StableSnapshot()
         return records
@@ -85,26 +95,32 @@ class QtBackend:
         return SyncJournal(self.profile / 'diagnostics' / key)
 
     def login(self):
+        self._ensure_profile()
         return self.client.login()
 
     def logout(self):
+        self._ensure_profile()
         return self.client.logout()
 
     def sync(self, *, automatic=False):
         text = self.file_text()
+        self._ensure_profile()
         result = self.client.sync(text, skip_unchanged=automatic)
         self.journal().record(result)
         return result
 
     def enroll(self, name, realm):
+        self._ensure_profile()
         return self.client.enroll(self.file_text(), name, realm)
 
     def unregister(self, name, realm):
+        self._ensure_profile()
         return self.client.unregister(name, realm)
 
     def set_receiver(self, value):
         if self.staging:
             self._staging_origin(value)
+        self._ensure_profile()
         self.client = self.settings.select(value)
         self.receiver = self.client.base
 
@@ -122,6 +138,7 @@ class QtBackend:
         return self.preferences.automatic()
 
     def set_automatic(self, enabled):
+        self._ensure_profile()
         self.preferences.set_automatic(enabled)
 
     def autostart(self):

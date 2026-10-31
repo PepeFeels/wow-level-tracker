@@ -2,6 +2,12 @@
 
 ## Current state
 
+Discord staging PNG panel source, isolated unit/timer templates and synthetic
+tests are prepared on `feature/v1.1.0`; see
+[Discord staging panel](DISCORD-STAGING-PANEL.md). No Ubuntu installation or
+Discord send has occurred. Host panel comparison, ACL, bot permissions and
+live staging post/edit remain **BLOCKED — MANUAL VERIFICATION REQUIRED**.
+
 The latest verified Windows Qt/OAuth staging results and the next-session plan
 are recorded in [the 2026-10-30 checkpoint](DEVELOPMENT-CHECKPOINT-2026-10-30.md).
 The earlier phase notes below describe the state at their respective times.

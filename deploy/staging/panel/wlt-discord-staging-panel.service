@@ -1,0 +1,31 @@
+# Reviewed template. Install only after explicit approval.
+[Unit]
+Description=WoW Forever Level Tracker Discord staging PNG panel
+After=network-online.target wlt-oauth-staging.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=wlt-discord-staging
+Group=wlt-discord-staging
+WorkingDirectory=/opt/wlt-discord-staging-panel
+StateDirectory=wlt-discord-staging-panel
+StateDirectoryMode=0700
+LoadCredential=membership-bot-token:/etc/wlt-oauth-staging/credentials/membership-bot-token
+ExecStart=/opt/wlt-discord-staging-panel/.venv/bin/python -B -m panel.staging_discord --database /var/lib/wlt-oauth-staging/staging.db --state-dir /var/lib/wlt-discord-staging-panel
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/wlt-discord-staging-panel
+StandardOutput=journal
+StandardError=journal

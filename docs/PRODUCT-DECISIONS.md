@@ -1,5 +1,18 @@
 # Product decisions
 
+## 2026-10-31 — Discord staging PNG panel candidate
+
+- Reuse the repository PNG renderer and read the OAuth staging SQLite database
+  through a read-only connection. Publish only active `is_public=1` rows;
+  private test characters stay out of the image and message.
+- Pin the test channel to `1566027274179055676`. Use a new bot-authored
+  message and save its ID in a separate private state directory. An uncertain
+  first POST requires manual reconciliation before another attempt.
+- Prepare a dedicated Unix user, systemd service/timer and runtime paths.
+  Reuse the staging membership bot token only through `LoadCredential`,
+  subject to permission review. No server install or Discord message is
+  authorized yet. See [panel handoff](DISCORD-STAGING-PANEL.md).
+
 ## 2026-10-30 — End-of-day checkpoint
 
 - Record the verified Qt EXE and isolated OAuth staging synchronization in

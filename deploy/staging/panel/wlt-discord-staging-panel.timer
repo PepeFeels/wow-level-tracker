@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the isolated Discord staging PNG panel
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=false
+Unit=wlt-discord-staging-panel.service
+
+[Install]
+WantedBy=timers.target

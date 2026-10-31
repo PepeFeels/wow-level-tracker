@@ -1,1 +1,2 @@
 Pillow==11.3.0
+tzdata==2025.2; platform_system == "Windows"

@@ -8,14 +8,26 @@ server.env
 *secret*.json
 *.pem
 *.key
+*.pfx
+*.p12
+credentials/
+oauth-client-secret
+membership-bot-token
 
 # Runtime databases, exports, backups and WoW SavedVariables
 *.db
 *.db-*
 *.sqlite
 *.sqlite3
+*.sqlite-*
+*.sqlite3-*
 *.bak
 *.backup
+*.backup-*
+*.orig
+*.tmp
+*.temp
+*~
 *.log
 GuildLevelTracker.lua
 SavedVariables/
@@ -30,6 +42,7 @@ __pycache__/
 .venv/
 .venv-build/
 .venv-qt/
+.venv-*/
 venv/
 .mypy_cache/
 .coverage
@@ -44,3 +57,6 @@ Thumbs.db
 dist/
 build/
 *.spec
+*.exe
+*.msi
+*.iso

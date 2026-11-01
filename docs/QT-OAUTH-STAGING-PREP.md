@@ -7,8 +7,8 @@ Execution of the commands below requires a separate deployment approval.
 
 ## Exact receiver contract
 
-`receiver/oauth_receiver.py` obtains the Discord application ID, guild ID,
-origin, callback and one allowed user ID from the environment. It obtains
+`receiver/oauth_receiver.py` obtains the Discord application ID, fixed guild ID,
+origin and callback from the environment. It obtains
 **two and only two secrets** from `CREDENTIALS_DIRECTORY`:
 
 | `LoadCredential` name | Purpose | Source path on Ubuntu |
@@ -28,10 +28,9 @@ support report or a journal entry. Existing pilot documentation that names
 is stale for this receiver entry point; it is not changed by this plan.
 
 The receiver accepts `WLT_DISCORD_CLIENT_ID` and `WLT_DISCORD_GUILD_ID` as
-canonical numeric IDs. `WLT_ALLOWED_DISCORD_USER_IDS` must contain exactly one
-canonical numeric Discord user ID. Wildcards, multiple users and an absent
-allowlist are rejected. The OAuth scopes are `identify guilds.members.read`.
-The bot credential is used for membership checking; it should have no
+canonical numeric IDs. Guild membership in `1549012880215638086` is the sole
+account authorization rule; do not set `WLT_ALLOWED_DISCORD_USER_IDS`. The OAuth
+scope is `identify`. The server-only bot credential verifies membership and should have no
 moderation or channel permissions.
 
 ## Isolated filesystem and network layout
@@ -44,14 +43,14 @@ moderation or channel permissions.
 | Nonsecret configuration | `/etc/wlt-oauth-staging/receiver.env` |
 | Secret source directory | `/etc/wlt-oauth-staging/credentials/` |
 | SQLite state directory and DB | `/var/lib/wlt-oauth-staging/`, `/var/lib/wlt-oauth-staging/staging.db` |
-| Local listener | `127.0.0.1:18869` |
+| Local listener | `127.0.0.1:18870` |
 | Proposed private HTTPS origin | `https://<approved-staging-tailnet-host>:10000` |
 | Exact OAuth redirect | `https://<approved-staging-tailnet-host>:10000/oauth/callback` |
 
 The listener address is hardcoded to loopback in `oauth_receiver.main()`; the
-unit provides port 18869. This differs from the existing pilot template's
+unit provides port 18870. This differs from the existing pilot template's
 18868 and old staging template's 8768. Port availability on the actual host
-has **not** been checked. Do not deploy if 18869 or HTTPS port 10000 is in use.
+has **not** been checked. Do not deploy if 18870 or HTTPS port 10000 is in use.
 The staging service must use its own process, SQLite file, user, venv,
 environment file, credential files and writable state directory. Never point
 any of these to the pilot, old staging or production paths. No migration or
@@ -59,7 +58,7 @@ copy of an existing database is permitted. SQLite journal/WAL files remain
 inside the dedicated staging state directory.
 
 Use a private Tailscale Serve HTTPS route on port 10000 to forward only to
-`http://127.0.0.1:18869`, after verifying the installed Tailscale CLI supports
+`http://127.0.0.1:18870`, after verifying the installed Tailscale CLI supports
 that port and that its current configuration has no collision. Keep Funnel
 off; do not open firewall or router ports. The hostname must be the approved
 tailnet DNS name covered by a valid certificate, and the Windows test browser
@@ -75,9 +74,9 @@ registered redirect exactly. No `--loopback-test` is used in staging.
 After approval, create a **new** Discord OAuth application for this staging
 receiver. Record its numeric client ID in the nonsecret environment file and
 place its client secret only in the `oauth-client-secret` source file. Register
-the exact HTTPS redirect above. Configure the approved disposable test guild,
-one allowed test user ID, and a distinct membership bot credential in the
-second source file. Adding a bot or changing a guild is outside this local
+the exact HTTPS redirect above. Use only an approved disposable test member of
+the fixed guild and a distinct membership bot credential in the second source
+file. There is no per-user allowlist. Adding a bot or changing a guild is outside this local
 preparation and requires its own authorization. Do not edit an existing
 Discord application, bot, guild or receiver API contract.
 
@@ -94,7 +93,7 @@ Discord application, bot, guild or receiver API contract.
    test ! -e /var/lib/wlt-oauth-staging/staging.db
    ```
 
-   Confirm 18869 and private HTTPS 10000 are free, the chosen hostname and
+   Confirm 18870 and private HTTPS 10000 are free, the chosen hostname and
    certificate plan are approved, and no path redirects through a symlink.
    Stop on a collision. Preserve the existing Serve configuration for exact
    route rollback; never use `tailscale serve reset`.
@@ -146,11 +145,11 @@ Discord application, bot, guild or receiver API contract.
 6. Verify the listener, credentials delivery and SQLite isolation locally.
    Then, only after separate network approval and checking Serve syntax for
    the installed version, add **one** private route for HTTPS port 10000 to
-   `http://127.0.0.1:18869`. If the installed CLI confirms this syntax and
+   `http://127.0.0.1:18870`. If the installed CLI confirms this syntax and
    port support, the proposed route command is:
 
    ```sh
-   sudo tailscale serve --bg --https=10000 http://127.0.0.1:18869
+   sudo tailscale serve --bg --https=10000 http://127.0.0.1:18870
    ```
 
    Register the same callback in the separate Discord application. Never
@@ -178,7 +177,7 @@ journalctl -u wlt-oauth-staging.service --since today --no-pager
 
 Check only status and known nonsecret metadata in evidence. Never print
 credential files, session data, OAuth codes or tokens. `ss` must show the
-receiver only on `127.0.0.1:18869`; the TLS route must target only that
+receiver only on `127.0.0.1:18870`; the TLS route must target only that
 listener. Check a valid HTTPS certificate and the exact callback from the
 disposable Windows test identity before any login. Confirm the production
 receiver and old staging service remain untouched. Real OAuth and sync are

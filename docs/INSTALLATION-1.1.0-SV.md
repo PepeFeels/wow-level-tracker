@@ -1,31 +1,61 @@
-# Windows-installation och verifiering
+# Installera Pepe's Level Tracker 1.1.0 (privat beta)
 
-**Status: BLOCKED — MANUAL VERIFICATION REQUIRED.** Ingen verifierad Windows-installerare för v1.1.0 finns ännu. Versionen i programkällan är fortfarande 0.2.0. Kör inte en gammal beta-zip som om den vore v1.1.0.
+Den här versionen är avsedd för en begränsad grupp personer som ägaren känner.
+Klienten använder den befintliga privata Tailscale-mottagaren. Den ska inte
+distribueras till en offentlig publik.
 
-Den här guiden dokumenterar användarflödet och kraven för en framtida verifierad installerare. Den är inte ett påstående om att installation, staging eller spelkompatibilitet har testats.
+## Innan du börjar
 
-## Avsedd användning när en verifierad installerare finns
+- Använd endast installationsfilen från den betrodda privata distributionskanalen.
+- Jämför filens SHA-256 med värdet som delats separat av utgivaren. Hashen visar
+  att filen inte ändrats; den bevisar inte vem som byggt den.
+- Installationsfilen i denna kandidat är inte Authenticode-signerad. Om Windows
+  visar en säkerhetsvarning du inte kan verifiera, avbryt och kontakta utgivaren.
+- Du behöver en normal Windows 11 x64-användare och Tailscale-åtkomst till den
+  privata mottagaren. Kör inte installationen som administratör.
+- Skapa eller använd bara en WoW Forever-profil som du själv ansvarar för.
 
-1. Hämta installeraren och kontrollera SHA-256 mot den publicerade kontrollsumman och utgivarens signatur när sådan finns.
-2. Kör som vanlig Windows-användare. Produkten ska installeras per användare utan administratörsrättigheter.
-3. Starta WoW Forever och aktivera addonet `GuildLevelTracker`. Addonet sparar en lokal snapshot när WoW skriver SavedVariables, vanligen vid utloggning eller avslut.
-4. Starta Level Tracker och välj rätt `GuildLevelTracker.lua` under `WTF\Account\<konto>\SavedVariables`. Har du flera WoW-konton ska du själv välja rätt fil.
-5. Anslut via Discords webbläsarflöde. Granska kontot som visas. Registrera bara karaktärer du själv äger; mottagaren ska bekräfta registreringen innan synkronisering.
-6. Automatisk synkronisering ska kräva ett tydligt val. Den skickar endast ändringar för registrerade karaktärer efter att SavedVariables-filen har sparats. Det är inte livesynk under spel.
-7. Autostart är ett val för den aktuella Windows-användaren. Avinstallation ska ta bort endast programmets egna filer och dess verifierade autostartpost.
+## Installation
+
+1. Stäng spelklienten och kör `PepeLevelTrackerQt-1.1.0-Setup.exe` som vanlig
+   användare. Installationen sker i din användarprofil och ska inte begära
+   administratörsbehörighet.
+2. Låt standardvalet för autostart vara markerat om du vill att klienten ska
+   starta i bakgrunden när du loggar in. Du kan ändra valet senare i Settings.
+   En uppdatering/reparation ska behålla ditt tidigare val.
+3. Avsluta installationsguiden. Klienten öppnar första-starten.
+4. Välj WoW Forever-installationen genom **Find WoW installations** eller
+   **Browse**. Kontrollera sökvägen innan du fortsätter.
+5. Välj SavedVariables-filen för rätt spelkonto, exempelvis
+   `...\WTF\Account\Account1\SavedVariables\GuildLevelTracker.lua`.
+6. Välj uttryckligen **Install addon**. Klienten lägger endast tilläggets
+   `GuildLevelTracker.toc` och `Tracker.lua` i
+   `Interface\AddOns\GuildLevelTracker`. Den ska bevara andra addons och
+   SavedVariables.
+7. Addonet är en beta och dess kompatibilitet med den aktuella WoW Forever-
+   klienten är inte verifierad. Installera det bara om du accepterar detta och
+   kan återställa en egen säkerhetskopia. Kontrollera addonlistan med en
+   testkaraktär; använd inte riktiga SavedVariables som testfixtur. Se
+   [användarguiden](USER-GUIDE-1.1.0-SV.md).
+
+## Första synkroniseringen
+
+Logga in med **Sign in with Discord**. Registrera sedan endast en karaktär du
+äger och följ bekräftelsen. En ny profil har automatisk synkronisering påslagen
+som standard; den skickar inte något förrän en karaktär är registrerad och en
+stabil ändring i vald SavedVariables-fil upptäcks. Synkronisering sker inte
+kontinuerligt medan du spelar.
+
+Den privata mottagaren kräver Tailscale och sina vanliga autentiserings- och
+behörighetskontroller. Lägg aldrig token, lösenord eller API-nyckel i en fil,
+supportfråga eller logg.
 
 ## Uppdatering och avinstallation
 
-Använd endast en installerare med samma verifierade produktidentitet. Testad reparations- eller uppgraderingsfunktion måste dokumenteras för den specifika versionen; en ominstallation av samma version bevisar inte uppgradering. Avinstallation ska bevara användarprofil, WoW-filer, SavedVariables och alla andra addons. GuildOS får aldrig installeras, ändras, migreras eller avinstalleras av denna produkt.
+Kör en verifierad Qt 1.1.0-installationsfil som samma användare. Tk 0.2.0 är en
+separat produktinstallation. Autostartens befintliga ON/OFF-val ska bevaras.
 
-## Acceptans före vanlig användning
-
-Kör på separat standardkonto `WLTInstallerTest` eller en återställningsbar, isolerad Windows 10/11 x64-VM med enbart syntetiska testfiler. Använd aldrig riktiga registreringar eller riktiga spel-/GuildOS-filer i destruktiva tester.
-
-- Bygg med den låsta Windows-toolchainen och en oberoende verifierad Inno Setup-kompilator; behåll provenance och SHA-256.
-- Kör full källkodssvit och fryst Windows-app utan oförklarade fel eller obligatoriska skippar.
-- Verifiera vägran för främmande mål och okänd ägarskap, länkar/junctions, samt bevarande av syntetiska främmande filer.
-- Verifiera nyinstallation, GUI/DPI, Discord-staging, registrering, nivåsynk till stagingpanelen, autostart efter inloggning/omstart, reparation, riktig uppgradering och avinstallation.
-- Spara loggar och markera varje ej utfört kritiskt test **BLOCKED — MANUAL VERIFICATION REQUIRED**.
-
-Se [Windows installer verification](WINDOWS-INSTALLER-VERIFICATION.md) och [roadmapen](PRODUCT-ROADMAP.md) för förberedelser och aktuell evidens. Ingen av dessa acceptanspunkter får markeras godkänd utifrån antaganden eller enbart kompilering.
+Standardavinstallation tar bort programfiler och Qt-autostart men bevarar
+Qt-profilen, SavedVariables och spelmappar. Avinstallationsdialogens extra
+rensningsval är frivilliga; välj dem endast om du förstår vilka ägda data som
+tas bort. Andra addons, GuildOS och SavedVariables hanteras aldrig av produkten.

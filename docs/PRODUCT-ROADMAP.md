@@ -1,5 +1,196 @@
 # Windows product roadmap
 
+## OAuth staging v2 Ubuntu completion audit — 2026-11-01
+
+Read-only Ubuntu verification confirmed that the five installed runtime files
+and systemd unit match the approved archive, Python 3.14 imports pass, and the
+unit remains disabled/inactive with no listener on 18871. The available SSH
+identity has neither sudo nor read access to the protected ZIP, database or env,
+so database schema and Client/Guild ID equality remain blocked. Existing private
+HTTPS routes target 18868/18869 while 443 remains on Home Assistant; none targets
+18871, and no route change is authorized. No configuration, credential, service,
+route, database or integration changed. First private test is **NO-GO**; see
+`docs/audit/OAUTH-STAGING-V2-UBUNTU-COMPLETION-2026-11-01.md`.
+
+## Isolated OAuth staging v2 package — 2026-11-01
+
+Prepared a new undeployed source package for `127.0.0.1:18871` using only
+`/opt/wlt-oauth-staging-v2`, `/var/lib/wlt-oauth-staging-v2/staging.db`,
+`/etc/wlt-oauth-staging-v2` and `wlt-oauth-staging-v2.service`. The unit hides
+the existing 18870 staging and pilot code/data trees and grants write access
+only to its own data directory. External systemd credentials, hash/manifest
+preflight, approval-gated Ubuntu commands and preservation-only rollback are
+documented. Four v2 isolation tests and 74 selected synthetic authorization
+tests passed; packaging smoke and integrity checks passed on Python 3.12.10.
+Nothing was transferred, installed, started, enabled, committed or published.
+
+## Isolated guild-authorization staging package — 2026-11-01
+
+Prepared an undeployed, allowlisted OAuth staging ZIP for loopback
+`127.0.0.1:18870` with a dedicated synthetic `staging.db`, nonsecret environment
+template, systemd credential delivery and installation/rollback instructions.
+The service can write only `/var/lib/wlt-oauth-staging` and cannot access the
+known pilot state directory. The current `oauth_receiver.py` differs from the
+reported 2026-10-24 server hash; `membership.py` is identical. Seventy-four
+selected synthetic tests, syntax compilation, manifest/member verification and
+an extracted-package smoke passed on Python 3.12.10. Native DPAPI and Ubuntu
+Python 3.14.4/systemd checks remain manual gates. No server, route, service,
+GuildOS component, installer, commit or release was changed.
+
+## Discord guild membership authorization — 2026-11-01
+
+The development receiver now authorizes membership in Discord guild
+`1549012880215638086` instead of a per-user allowlist. It verifies membership
+server-side with its systemd-provided bot credential on OAuth, handoff and each
+authenticated data/capability operation; local logout and owner-scoped token
+revocation remain available during Discord outages because they only reduce
+access. Uncertain Discord responses fail closed. OAuth uses
+`identify` only. Rate limits do not trust forwarded client-IP headers. The
+Tailscale receiver address/callback contract remains unchanged, and no live
+service, Tailscale route, Funnel route or Discord registration was changed. See
+`docs/audit/DISCORD-GUILD-MEMBERSHIP-AUTHORIZATION-2026-11-01.md`.
+
+## Qt 1.1.0 private beta safety review — 2026-11-01
+
+Final package review confirmed per-user install, onboarding, autostart and
+autosync gating. The Windows client reads SavedVariables without writing them;
+addon placement is explicit and allowlisted to two product files. `Interface:
+16001` matches reports for WoW Forever beta 1.60.1 but is not a compatibility
+guarantee. A user-reported beta issue describes SavedVariables not reloading
+after restart, while this addon initializes an empty database if the game
+runtime global is nil. Therefore addon trials must use a disposable game profile
+and synthetic data until persistence is verified. The customer bundle now says
+this prominently and excludes internal test-run documentation. No binaries
+were rebuilt. See the final preparation audit and package `KNOWN-LIMITATIONS.md`.
+
+## Qt 1.1.0 private beta preparation — 2026-11-01
+
+Prepared a local review package for a limited group of known recipients using
+the existing Tailscale receiver. Its address is intentional and accepted for
+this distribution; the configuration was left unchanged. The Run15 installer
+and Qt EXE hashes were reverified and staged with a two-file beta addon archive,
+user documentation and checksums. Operator-reported Run15 results are I05,
+I06, I09, I11 and I13 PASS; I01 PASS applies to an earlier installer. The full
+suite is not green, the addon TOC interface value and real game behavior remain
+unverified, and several acceptance cases are outstanding. Candidate remains
+unsigned and unpublished. See
+`docs/audit/QT-1.1.0-FINAL-PREPARATION-2026-11-01.md`.
+
+## Qt 1.1.0 Run15 installer hash consistency — 2026-11-01
+
+Run13's installer and acceptance config had the corrected installer hash, but
+the suite retained the prior hash literal. The suite now derives the current
+installer hash from its config, and the ISO builder checks the actual installer,
+generated config and test-script references before staging. Run15 is separately
+built and its extracted manifest/configuration verified; it has not been
+mounted or run. See
+`docs/audit/QT-1.1.0-RUN15-INSTALLER-HASH-CONSISTENCY-2026-11-01.md`.
+
+## Qt 1.1.0 Run13 Inno setup initialization fix — 2026-11-01
+
+Run12 I06 exposed an early-callback failure: `InitializeSetup` reached an
+ownership helper that expanded `{app}` before Inno initialized the app path.
+The callback now checks the owner marker at the fixed per-user default path;
+later install and uninstall checks retain their selected-path ownership and
+reparse protections. I05 no longer requires installer-change approval because
+it does not invoke Setup. A new installer and separately hashed Run13 ISO were
+compiled and locally verified with the unchanged Qt EXE. VM installation
+acceptance is still required for every Setup scenario (I01, I02, I03, I06,
+I08, I09, I10 and I13); clean-start scenarios need a verified clean baseline.
+Run13 has not been mounted. See
+`docs/audit/QT-1.1.0-RUN13-INNO-INITIALIZESETUP-FIX-2026-11-01.md`.
+
+## Qt 1.1.0 Run12 I05 / Inno diagnostics — 2026-11-01
+
+Run11 I05 unnecessarily invoked Setup repair before the background
+single-instance test; that call returned exit code 1 and prevented the actual
+I05 assertions. I05 now verifies the existing I01 installation and autostart,
+then tests process behavior without invoking Setup. Setup failures in repair or
+package replacement scenarios now include Inno log diagnostics. Run12 is
+locally packaged and verified but has not been mounted or run in Windows; the
+old Run11 exit code's underlying Inno cause remains unknown because its log was
+not available. Remaining clean-baseline requirements and test results are in
+`docs/audit/QT-1.1.0-RUN12-I05-INNO-DIAGNOSTICS-2026-11-01.md`.
+
+## Qt 1.1.0 Run11 suite — 2026-11-01
+
+Run11 is the current verified acceptance package. Its in-guest orchestrator
+checks the interactive standard account, HKCU/profile identity, offline state,
+artifact hashes and ISO manifest before each case; records PASS/FAIL/BLOCKED;
+and gates process stop, installer replacement, registry changes, addon install
+and uninstall separately. I09 tests package replacement from the previous
+same-version Build 7 Qt installer; I11 uses a synthetic tree and the actual Qt
+GUI. Run11 is not mounted or run. The operator reports Run7 AccountCheck and
+I01 PASS. See `docs/audit/QT-1.1.0-RUN11-ACCEPTANCE-SUITE-2026-11-01.md`.
+
+## Qt 1.1.0 Run10 acceptance automation — 2026-11-01
+
+Prepared a single `suite.ps1` runner and a real interactive I11 synthetic-addon
+test in a new, separately hashed Run10 ISO. It verifies the logged-in standard
+account and ISO manifest before each scenario, records PASS/FAIL/BLOCKED and
+diagnostics, and gates installer, registry, process, addon and uninstall
+mutations with explicit approval switches. I09 updates from the earlier
+same-version Build 7 package; this verifies package replacement but not a
+semantic version increase. Run10 has not been mounted or run in Windows. The
+operator reports Run7 AccountCheck and I01 PASS. Remaining Windows cases are
+still unexecuted; see `docs/audit/QT-1.1.0-RUN10-ACCEPTANCE-SUITE-2026-11-01.md`.
+
+## Qt 1.1.0 publication checkpoint — 2026-11-01
+
+Run7 I01 is reported by the operator as PASS (exit 0); this workspace did not
+independently repeat it. Current candidate and installer hashes were
+recomputed. Focused Qt, installer-safety, addon, source-package and PowerShell
+acceptance regressions pass, but the broad local suite previously reported
+190 errors and has not been rerun after the narrow source-package scanner fix.
+SSH to the test guest's existing `127.0.0.1:2222` forward is unavailable, so
+the remaining Windows scenarios, including addon installation, upgrade, repair
+and uninstall, remain **BLOCKED — MANUAL VERIFICATION REQUIRED**. The Qt EXE
+and installer remain unsigned test candidates; v1.1.0 is **NOT READY TO
+PUBLISH**. See `docs/audit/QT-1.1.0-RELEASE-READINESS-2026-11-01.md` and the
+local-only draft in `docs/release/v1.1.0-github-release-draft.md`.
+
+## Qt 1.1.0 VM readiness follow-up — 2026-11-01
+
+The pre-isolation VM backup and both final artifact hashes remain valid. A
+three-file, host-verified transfer ISO and read-only guest preflight script are
+prepared but not attached or run. Network/shared folders/drag-and-drop remain
+off, but VirtualBox text clipboard has returned to bidirectional and must be
+disabled before acceptance. Guest Phase A evidence and a non-admin guest
+`WLTInstallerTest` account remain **BLOCKED — MANUAL VERIFICATION REQUIRED**.
+No install, account creation, process stop or guest mutation occurred. See
+`docs/audit/QT-1.1.0-VM-READINESS-2026-11-01.md`.
+
+## Qt 1.1.0 VM preflight — 2026-11-01
+
+The VM was subsequently backed up to D: with all 15 files SHA-256 verified,
+isolated from network/clipboard/drag-and-drop/shared folders, and started.
+It reached the `WLTTest` sign-in screen. No verified guest credential is
+available, so account privilege, profiles and sensitive-data inventory remain
+**BLOCKED — MANUAL VERIFICATION REQUIRED**. No installer was transferred or
+run. See `docs/audit/QT-1.1.0-VM-ISOLATION-2026-11-01.md`.
+
+Both final candidate SHA-256 values and the installer payload/provenance hashes
+were reverified. Read-only VirtualBox inspection found `WLT-Windows11-Test`
+powered off with three snapshots, but its current NAT connection, bidirectional
+clipboard, clipboard file transfers and drag and drop violate the required
+offline isolation. Guest identity, disposable account, data inventory and
+independent snapshot backup remain unverified. Installation acceptance I01–I16
+is **BLOCKED — MANUAL VERIFICATION REQUIRED**. See
+`docs/audit/QT-1.1.0-VM-PREFLIGHT-2026-11-01.md`. At that initial preflight,
+no guest or VM configuration was changed and no installer was run.
+
+## Current Qt 1.1.0 integration status ? 2026-11-01
+
+The final Qt candidate passed 168 required native source tests and all five frozen
+command tests under CPython 3.12.10. The full local suite passed 454 tests with
+13 skips. The final Qt-only Inno Setup installer compiled successfully without
+warnings using signed Inno Setup 6.7.3. Candidate and installer payload provenance
+passed verification. A known Build 7 Run entry is conservatively blocked from Qt autostart until its identity is verified. A Windows 11 VM was found but fails the isolation preflight, so
+install/upgrade/rollback/uninstall and DPI acceptance remain unexecuted. The
+EXE and installer are unsigned; seven Lua-runtime checks remain blocked because
+no Lua runtime is available. This is not a PROD-ready release. See
+`docs/audit/PHASE-1.1-QT-INTEGRATION.md` and
+`docs/audit/QT-1.1.0-INSTALLATION-ACCEPTANCE-PLAN.md` for hashes and test gates.
 ## Current state
 
 Discord staging PNG panel source, isolated unit/timer templates and synthetic
@@ -129,7 +320,7 @@ Issue #15 review regression: **349 run, 330 passed, 19 native/frozen skips,
 `regression.log`. Six focused Immersive controller tests passed after the final
 setup change. Compilation, diff checks and four source-package tests passed.
 Native tests are **BLOCKED — MANUAL VERIFICATION REQUIRED**, not passed.
-No new native EXE, Inno installer, signing or real Discord result is available.
+This was a historical checkpoint. Later Qt candidate/installer evidence is recorded at the top of this roadmap and in the audit report; signing and real Discord acceptance remain outstanding.
 After the full run, startup/receiver follow-up executed 20 tests: 17 passed,
 3 native skips, zero failures/errors. Foreign generic startup entries are now
 refused even for manual enable; Build 7's separate value remains preserved.
@@ -197,8 +388,9 @@ installer was built. The prior 300-test run remains historical evidence only.
   unverified. The installer is not ready for ordinary users or public distribution.
 - Structural discovery does not prove Forever compatibility or select which of
   several WoW accounts should sync. No addon/game files are modified at this stage.
-- Existing receiver policy is pilot-restricted. Public Discord onboarding requires
-  a development-only policy review; do not weaken or change live authorization.
+- The guild-membership policy change is development-only and not deployed. The
+  server bot credential and API access must be verified before the service can
+  start; no public Funnel activation is authorized.
 - The new Settings choices and onboarding entry point need native layout/DPI tests.
 - Signed artifacts, authenticated update manifests, and byte-for-byte installer
   reproducibility have no evidence yet. Compiler hash is supplied out of band.

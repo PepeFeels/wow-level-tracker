@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'windows'))
-from product_version import VERSION
+from product_version import QT_RELEASE_VERSION
 from wow_detection import ordinary_path
 
 SOURCE_ROOTS = ('windows', 'addon', 'installer', 'tools', 'tests')
@@ -18,8 +18,11 @@ REQUIRED_SOURCES = {
     'addon/GuildLevelTracker/GuildLevelTracker.toc',
     'addon/GuildLevelTracker/Tracker.lua',
     'installer/WoWForeverLevelTracker.iss',
+    'installer/WoWForeverLevelTrackerQt.iss',
     'tools/build_qt_candidate.py', 'tools/qt_provenance.py',
+    'tools/build_qt_windows_installer.py',
     'tests/test_qt_client.py', 'tests/test_frozen_qt_commands.py',
+    'tests/test_qt_windows_installer.py',
     'tests/test_uninstall_options.py',
 }
 COMMANDS = ('--version', '--check-ui', '--check-timezone', '--onboard', '--uninstall-options')
@@ -117,11 +120,13 @@ def validate_candidate(candidate, evidence, *, root=ROOT, assets=()):
     proof = json.loads(evidence.read_text(encoding='utf-8'))
     if not isinstance(proof, dict) or type(proof.get('schema')) is not int or proof['schema'] != 1 or proof.get('client_type') != 'Qt':
         raise ValueError('Invalid Qt provenance or client type')
-    if proof.get('product_version') != VERSION or proof.get('exe_sha256') != digest(candidate):
+    if proof.get('product_version') != QT_RELEASE_VERSION or proof.get('exe_sha256') != digest(candidate):
         raise ValueError('Qt version or EXE hash mismatch')
     if (candidate.name != 'PepeLevelTrackerQt.exe' or proof.get('exe_bytes') != candidate.stat().st_size
             or proof.get('source') != 'windows/qt_client.py'
             or proof.get('qt_plugin') != 'platforms/qwindows.dll'
+            or proof.get('exe_icon_source') != 'design/references/WoW_Forever_Logo.png'
+            or proof.get('exe_icon_source_sha256') != digest(Path(root) / 'design/references/WoW_Forever_Logo.png')
             or proof.get('dependency_lock_sha256') != digest(Path(root) / 'windows/requirements-qt-build.lock')):
         raise ValueError('Qt candidate identity or build lock mismatch')
     distributions = proof.get('build_distributions')

@@ -3,6 +3,7 @@
 All network operations are explicit; construction and snapshot reads are local.
 """
 import hashlib
+import os
 from pathlib import Path
 import sys
 from urllib.parse import urlsplit
@@ -20,6 +21,7 @@ from wow_detection import validate_installation, discover_installations
 from windows_startup import Startup
 from addon_manager import AddonManager
 from bundled_addon import MANIFEST, PIN
+from product_version import QT_INSTALL_DIRECTORY, QT_STARTUP_VALUE
 
 
 class QtBackend:
@@ -28,13 +30,30 @@ class QtBackend:
         self.staging = staging_receiver is not None
         staging_origin = self._staging_origin(staging_receiver) if self.staging else None
         self.profile = Path(profile if profile is not None else profile_root())
+        new_profile = not self.profile.exists()
+        local_data = Path(os.environ.get('LOCALAPPDATA', str(Path.home())))
+        legacy_profile = local_data / 'WoWLevelTracker'
+        self.legacy_profile_detected = (
+            profile is None and not self.staging and
+            self.profile.resolve(strict=False) != legacy_profile.resolve(strict=False) and
+            legacy_profile.is_dir() and ordinary_path(legacy_profile))
         if not defer_profile_creation or self.profile.exists():
             self.profile = ensure_owned(self.profile)
         elif not ordinary_path(self.profile):
             raise ValueError('Linked product profile refused')
         self.settings = settings or ReceiverSettings(self.profile, load=STORE.load, save=STORE.save)
-        self.preferences = preferences or GuiPreferences(self.profile)
-        self.startup = startup or Startup(arguments=('--background',))
+        legacy_preferences = (legacy_profile / 'gui_preferences.json'
+                              if self.legacy_profile_detected else None)
+        self.preferences = preferences or GuiPreferences(
+            self.profile, default_auto_sync=new_profile and not self.legacy_profile_detected,
+            legacy_preferences=legacy_preferences)
+        self._new_profile_default_pending = new_profile and preferences is None
+        qt_install = local_data / 'Programs' / QT_INSTALL_DIRECTORY
+        self.startup = startup or Startup(
+            arguments=('--background',), install_root=qt_install,
+            value_name=QT_STARTUP_VALUE, qt_mode=True)
+        if self._new_profile_default_pending and not defer_profile_creation:
+            self._initialize_new_profile_defaults()
         if self.staging:
             self.receiver = staging_origin
         else:
@@ -46,6 +65,12 @@ class QtBackend:
 
     def _ensure_profile(self):
         ensure_owned(self.profile)
+        self._initialize_new_profile_defaults()
+
+    def _initialize_new_profile_defaults(self):
+        if self._new_profile_default_pending:
+            self.preferences.initialize_new_profile_defaults()
+            self._new_profile_default_pending = False
 
     def session_user(self):
         try:

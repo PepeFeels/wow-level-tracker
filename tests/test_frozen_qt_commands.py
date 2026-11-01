@@ -20,11 +20,11 @@ class FrozenQtCommands(unittest.TestCase):
         self.environment = {**os.environ, 'LOCALAPPDATA': str(self.local)}
 
     def test_version(self):
-        from product_version import VERSION
+        from product_version import DEVELOPMENT_VERSION
         result = subprocess.run([str(self.exe), '--version'], env=self.environment,
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.strip(), VERSION)
+        self.assertEqual(result.stdout.strip(), DEVELOPMENT_VERSION)
         self.assertFalse((self.local / 'WoWForeverLevelTracker').exists())
 
     def test_offline_ui(self):

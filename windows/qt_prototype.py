@@ -2,17 +2,20 @@
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import Qt, QSize, QRect, QRectF, QTimer
+from PySide6.QtCore import Qt, QSize, QRect, QRectF, QTimer, QEvent
 from PySide6.QtGui import QIcon, QPixmap, QPainterPath, QPen, QColor, QPainter, QLinearGradient
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QHBoxLayout,
-    QHeaderView, QLabel, QMainWindow, QPushButton, QStackedWidget, QTableWidget,
+    QGridLayout, QHeaderView, QLabel, QMainWindow, QPushButton, QScrollArea,
+    QSizePolicy, QStackedWidget, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget, QStyledItemDelegate, QStyle, QProgressBar,
     QGraphicsDropShadowEffect, QLineEdit)
+from product_version import DEVELOPMENT_VERSION
 
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path(sys._MEIPASS) if getattr(sys, 'frozen', False) else HERE.parent
 ASSETS = ROOT / 'design' / 'assets'
+PRODUCT_ICON = ROOT / 'design' / 'references' / 'WoW_Forever_Logo.png'
 DISCORD_IMAGE = ASSETS / 'discord' / 'discord-logo.png'
 CLASSES = ('Druid', 'Hunter', 'Mage', 'Paladin', 'Priest', 'Rogue',
            'Shaman', 'Warlock', 'Warrior')
@@ -43,6 +46,11 @@ def panel(title):
 def icon_for(name):
     path = ASSETS / 'class' / f'{name.lower()}.png'
     return QIcon(str(path)) if path.is_file() else QIcon()
+
+
+def product_icon():
+    """Use the existing product logo consistently for all Qt app surfaces."""
+    return QIcon(str(PRODUCT_ICON)) if PRODUCT_ICON.is_file() else QIcon()
 
 
 class CharacterDelegate(QStyledItemDelegate):
@@ -177,7 +185,7 @@ class InstallationStatus(QWidget):
     """Presentation-only status; no installation discovery is performed."""
 
     LABELS = {'found': 'Installation found', 'missing': 'Not found',
-              'unselected': 'Not selected'}
+              'unselected': 'Not selected', 'unknown': 'Unknown'}
 
     def __init__(self, state='unselected'):
         super().__init__()
@@ -208,7 +216,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Pepe's Level Tracker — prototype")
         self.resize(1536, 1024)
-        self.setMinimumSize(1260, 830)
+        self.setMinimumSize(850, 720)
         shell = QWidget()
         self.setCentralWidget(shell)
         shell_layout = QVBoxLayout(shell)
@@ -232,31 +240,115 @@ class MainWindow(QMainWindow):
         nav.setContentsMargins(18, 28, 18, 24)
         nav.setSpacing(9)
         self.pages = QStackedWidget()
-        for index, name in enumerate(('Overview', 'Settings', 'Setup', 'About')):
+        for index, name in enumerate(('Overview', 'Settings')):
             button = QPushButton(name)
             button.setObjectName('navButton')
             button.setCheckable(True)
             button.clicked.connect(lambda checked=False, i=index: self.select_page(i))
             nav.addWidget(button)
         nav.addStretch()
-        nav.addWidget(label('v0.2.0  •  DESIGN PREVIEW', 'muted'))
+        version_info = label(
+            f'Version: {DEVELOPMENT_VERSION}\nProperty of: Not you', 'muted')
+        version_info.setWordWrap(True)
+        version_info.setContentsMargins(0, 2, 0, 2)
+        version_info.setMinimumHeight(version_info.fontMetrics().lineSpacing() * 2 + 4)
+        nav.addWidget(version_info)
         outer.addWidget(sidebar)
 
-        for name in ('Overview', 'Settings', 'Setup', 'About'):
-            page = QWidget()
-            layout = QVBoxLayout(page)
-            layout.setContentsMargins(22, 18, 22, 22)
-            layout.setSpacing(22)
-            if name == 'Overview':
-                self._overview(layout)
-            else:
-                frame, body = panel(name)
-                body.addWidget(label('Preview only. Product actions are connected in a later phase.', 'muted'))
-                layout.addWidget(frame)
-            layout.addStretch()
-            self.pages.addWidget(page)
+        overview = QWidget()
+        overview_layout = QVBoxLayout(overview)
+        overview_layout.setContentsMargins(22, 18, 22, 22)
+        overview_layout.setSpacing(22)
+        self._overview(overview_layout)
+        overview_layout.addStretch()
+        self.pages.addWidget(overview)
+
+        settings_page = QWidget()
+        settings_layout = QVBoxLayout(settings_page)
+        settings_layout.setContentsMargins(12, 10, 12, 12)
+        settings_layout.setSpacing(0)
+        self.settings_scroll = QScrollArea()
+        self.settings_scroll.setObjectName('settingsScroll')
+        self.settings_scroll.setWidgetResizable(True)
+        self.settings_columns = QWidget()
+        self.settings_columns.setObjectName('settingsColumns')
+        self.settings_grid = QGridLayout(self.settings_columns)
+        self.settings_grid.setContentsMargins(4, 4, 4, 4)
+        self.settings_grid.setHorizontalSpacing(14)
+        self.settings_grid.setVerticalSpacing(14)
+        self._settings_minimum_card_width = 270
+        self._settings_reflow_pending = False
+        self._settings_column_count = None
+        self.settings_cards = {}
+        for index, name in enumerate(('Settings', 'Setup', 'About')):
+            card, body = panel(name)
+            card.setObjectName('panel')
+            card.setMinimumWidth(0)
+            card.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            self.settings_cards[name] = (card, body)
+            self.settings_grid.addWidget(card, 0, index)
+        self.settings_scroll.setWidget(self.settings_columns)
+        self.settings_scroll.viewport().installEventFilter(self)
+        settings_layout.addWidget(self.settings_scroll)
+        self.pages.addWidget(settings_page)
         outer.addWidget(self.pages, 1)
         self.select_page(0)
+        self._arrange_settings_columns()
+
+    def _arrange_settings_columns(self):
+        """Use equal columns sized for readable controls, reflowing when needed."""
+        if not hasattr(self, 'settings_scroll') or not hasattr(self, 'settings_cards'):
+            return
+        viewport = self.settings_scroll.viewport()
+        width = viewport.width()
+        if width <= 0:
+            return
+        margins = self.settings_grid.contentsMargins()
+        available = max(0, width - margins.left() - margins.right())
+        spacing = self.settings_grid.horizontalSpacing()
+        columns = max(1, min(3, (available + spacing) //
+                             (self._settings_minimum_card_width + spacing)))
+        columns = int(columns)
+        cards = [self.settings_cards[name][0] for name in ('Settings', 'Setup', 'About')]
+        positions = [self.settings_grid.getItemPosition(
+            self.settings_grid.indexOf(card))[:2] for card in cards]
+        expected = [(index // columns, index % columns) for index in range(3)]
+        if self._settings_column_count == columns and positions == expected:
+            return
+        for card in cards:
+            self.settings_grid.removeWidget(card)
+        for column in range(3):
+            self.settings_grid.setColumnStretch(column, 1 if column < columns else 0)
+        for index, card in enumerate(cards):
+            self.settings_grid.addWidget(card, index // columns, index % columns)
+        self._settings_column_count = columns
+
+    def _schedule_settings_reflow(self):
+        if self._settings_reflow_pending:
+            return
+        self._settings_reflow_pending = True
+
+        def reflow():
+            self._settings_reflow_pending = False
+            self._arrange_settings_columns()
+
+        QTimer.singleShot(0, reflow)
+
+    def eventFilter(self, watched, event):
+        if (hasattr(self, 'settings_scroll') and
+                watched is self.settings_scroll.viewport() and
+                event.type() == QEvent.Resize):
+            self._schedule_settings_reflow()
+        return super().eventFilter(watched, event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange_settings_columns()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._arrange_settings_columns()
+        QTimer.singleShot(0, self._arrange_settings_columns)
 
     def _header(self, layout):
         row = QHBoxLayout()
@@ -264,7 +356,7 @@ class MainWindow(QMainWindow):
         logo.setObjectName('logo')
         logo.setFixedSize(190, 175)
         logo.setAlignment(Qt.AlignCenter)
-        logo_file = ROOT / 'design' / 'references' / 'WoW_Forever_Logo.png'
+        logo_file = PRODUCT_ICON
         if logo_file.is_file():
             logo.setPixmap(QPixmap(str(logo_file)).scaled(190, 175, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         row.addWidget(logo)
@@ -283,8 +375,14 @@ class MainWindow(QMainWindow):
         connection_content.setSpacing(12)
         identity = QVBoxLayout()
         identity.setSpacing(7)
-        identity.addWidget(label('●  Signed in with Discord', 'status'))
-        identity.addWidget(label('CharacterOne#1234', 'characterName'))
+        status = label('●  Signed in with Discord', 'status')
+        status.setContentsMargins(0, 3, 0, 3)
+        status.setMinimumHeight(status.fontMetrics().height() + 6)
+        identity.addWidget(status)
+        account = label('CharacterOne#1234', 'characterName')
+        account.setContentsMargins(0, 3, 0, 3)
+        account.setMinimumHeight(account.fontMetrics().height() + 6)
+        identity.addWidget(account)
         identity.addWidget(label('Last sync: 2 minutes ago', 'lastSync'))
         edit = QPushButton('Edit private receiver')
         edit.setObjectName('quietButton')
@@ -372,12 +470,15 @@ class MainWindow(QMainWindow):
 
     def select_page(self, index):
         self.pages.setCurrentIndex(index)
+        if index == 1:
+            self._schedule_settings_reflow()
         for i, button in enumerate(self.findChildren(QPushButton, 'navButton')):
             button.setChecked(i == index)
 
 
 def main():
     app = QApplication(sys.argv)
+    app.setWindowIcon(product_icon())
     app.setStyle('Fusion')
     app.setStyleSheet((HERE / 'qt_prototype.qss').read_text(encoding='utf-8'))
     window = MainWindow()

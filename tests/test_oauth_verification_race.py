@@ -12,7 +12,11 @@ class VerificationRaceTests(unittest.TestCase):
     def test_failed_callback_is_terminal(self):
         for failure in ('exchange', 'identity', 'member', 'revoke'):
             with self.subTest(failure=failure):
-                self.provider.failure = failure
+                self.provider.failure = failure if failure != 'member' else None
+                self.membership.check.side_effect = (
+                    o.MembershipUnavailable('synthetic membership failure')
+                    if failure == 'member' else None
+                )
                 data, handoff = self.begin()
                 url, name, cookie = self.service.browser(data['login_id'])
 
@@ -45,6 +49,7 @@ class VerificationRaceTests(unittest.TestCase):
                 )
 
                 self.provider.failure = None
+                self.membership.check.side_effect = None
 
     def test_departure_during_verification_blocks_old_login(self):
         from urllib.parse import parse_qs, urlsplit

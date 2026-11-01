@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'windows'))
 sys.path.insert(0, str(ROOT / 'tools'))
 from addon_manager import FILES, digest, read_regular, trusted_manifest
 from bundled_addon import MANIFEST, PIN
-from product_version import PRODUCT_NAME, VERSION
+from product_version import QT_RELEASE_VERSION, PRODUCT_NAME
 from wow_detection import ordinary_path
 from build_windows_beta import run_tests
 from qt_provenance import COMMANDS, locked_versions, source_hashes, validate_candidate
@@ -30,6 +30,7 @@ CLASSES = ('druid', 'hunter', 'mage', 'paladin', 'priest', 'rogue',
 SOURCE_TESTS = ('test_qt_client.py', 'test_uninstall_options.py',
                 'test_profile_data.py', 'test_addon_manager.py',
                 'test_installer_safety.py', 'test_windows_installer.py',
+                'test_qt_windows_installer.py',
                 'test_windows_startup.py', 'test_gui_preferences.py',
                 'test_receiver_settings.py', 'test_oauth_workflow.py',
                 'test_windows_dpapi_client_integration.py',
@@ -54,9 +55,53 @@ def has_frozen_timezone(members):
                for name in members)
 
 
+def make_icon(source, destination):
+    """Build a multi-size ICO from the exact existing tray/logo artwork."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    original = QImage(str(source))
+    if original.isNull():
+        raise ValueError('Existing product logo cannot be loaded for EXE icon')
+    entries = []
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        canvas = QImage(size, size, QImage.Format_RGBA8888)
+        canvas.fill(QColor(0, 0, 0, 0))
+        painter = QPainter(canvas)
+        scaled = original.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        painter.drawImage((size - scaled.width()) // 2, (size - scaled.height()) // 2, scaled)
+        painter.end()
+        data = QByteArray()
+        buffer = QBuffer(data)
+        if not buffer.open(QIODevice.WriteOnly) or not canvas.save(buffer, 'PNG'):
+            raise ValueError('Could not encode product logo ICO image')
+        entries.append((size, bytes(data)))
+    offset = 6 + 16 * len(entries)
+    directory = bytearray(struct.pack('<HHH', 0, 1, len(entries)))
+    payload = bytearray()
+    for size, data in entries:
+        directory.extend(struct.pack('<BBBBHHII', size if size < 256 else 0,
+                                     size if size < 256 else 0, 0, 0, 1, 32,
+                                     len(data), offset + len(payload)))
+        payload.extend(data)
+    Path(destination).write_bytes(directory + payload)
+    return Path(destination)
+
+
+def has_pe_icon(exe):
+    """Require both executable icon resource types in the PE resource tree."""
+    import pefile
+    pe = pefile.PE(str(exe), fast_load=False)
+    if not hasattr(pe, 'DIRECTORY_ENTRY_RESOURCE'):
+        return False
+    types = {entry.id for entry in pe.DIRECTORY_ENTRY_RESOURCE.entries if entry.id is not None}
+    return 3 in types and 14 in types  # RT_ICON and RT_GROUP_ICON
+
+
 def pyinstaller_command(work, dist):
     command = [sys.executable, '-I', '-B', '-m', 'PyInstaller', '--onefile', '--windowed',
                '--noupx', '--name', 'PepeLevelTrackerQt',
+               '--icon', str(Path(work) / 'PepeLevelTracker.ico'),
                '--version-file', str(work / 'product-version.txt'),
                '--paths', str(ROOT / 'windows'), '--collect-all', 'tzdata',
                '--hidden-import', 'ctypes.wintypes',
@@ -104,7 +149,7 @@ def validate_inputs(expected_python='3.12.10'):
 
 
 def version_resource(path):
-    numeric = tuple(int(part) for part in VERSION.split('.')) + (0,)
+    numeric = tuple(int(part) for part in QT_RELEASE_VERSION.split('.')) + (0,)
     path.write_text(
         'VSVersionInfo(ffi=FixedFileInfo(filevers=' + repr(numeric) +
         ',prodvers=' + repr(numeric) +
@@ -112,8 +157,8 @@ def version_resource(path):
         'StringFileInfo([StringTable("040904B0",[' +
         'StringStruct("ProductName",' + repr(PRODUCT_NAME) + '),' +
         'StringStruct("FileDescription","Pepe Level Tracker Qt development candidate"),' +
-        'StringStruct("FileVersion",' + repr(VERSION) + '),' +
-        'StringStruct("ProductVersion",' + repr(VERSION) + ')])]),' +
+        'StringStruct("FileVersion",' + repr(QT_RELEASE_VERSION) + '),' +
+        'StringStruct("ProductVersion",' + repr(QT_RELEASE_VERSION) + ')])]),' +
         'VarFileInfo([VarStruct("Translation",[1033,1200])])])', encoding='utf-8')
 
 
@@ -138,6 +183,7 @@ def main():
     if source_hashes(ROOT, assets=assets) != sources:
         raise ValueError('Qt sources changed during native source tests')
     version_resource(work / 'product-version.txt')
+    make_icon(ROOT / 'design' / 'references' / 'WoW_Forever_Logo.png', work / 'PepeLevelTracker.ico')
     command = pyinstaller_command(work, dist)
     environment = {**os.environ, 'PYTHONNOUSERSITE': '1',
                    'PYINSTALLER_CONFIG_DIR': str(work / 'cache')}
@@ -147,6 +193,8 @@ def main():
     exe = dist / 'PepeLevelTrackerQt.exe'
     if not exe.is_file() or exe.read_bytes()[:2] != b'MZ':
         raise ValueError('Qt EXE missing or not a Windows PE file')
+    if not has_pe_icon(exe):
+        raise ValueError('Qt EXE is missing RT_ICON or RT_GROUP_ICON resources')
     from PyInstaller.archive.readers import CArchiveReader
     members = set(CArchiveReader(str(exe)).toc)
     required = {destination.replace('/', '\\') + '\\' + source.name
@@ -177,11 +225,13 @@ def main():
         raise ValueError('Qt sources changed during native frozen tests')
     sha = hashlib.sha256(exe.read_bytes()).hexdigest()
     (dist / 'SHA256SUMS.txt').write_text(sha + '  ' + exe.name + '\n', encoding='ascii')
-    evidence = {'schema': 1, 'client_type': 'Qt', 'product_version': VERSION,
+    evidence = {'schema': 1, 'client_type': 'Qt', 'product_version': QT_RELEASE_VERSION,
                 'python': platform.python_version(), 'platform': platform.platform(),
                 'pyinstaller': pyinstaller_version, 'pyside6': pyside_version,
                 'build_distributions': installed,
                 'exe_sha256': sha, 'exe_bytes': exe.stat().st_size,
+                'exe_icon_source': 'design/references/WoW_Forever_Logo.png',
+                'exe_icon_source_sha256': hashlib.sha256((ROOT / 'design' / 'references' / 'WoW_Forever_Logo.png').read_bytes()).hexdigest(),
                 'assets': sorted(required), 'qt_plugin': 'platforms/qwindows.dll',
                 'asset_sources': sorted(source.relative_to(ROOT).as_posix() for source in assets),
                 'source_sha256': sources, 'source_tests': source_results,
@@ -195,7 +245,7 @@ def main():
     provenance.write_text(json.dumps(evidence, indent=2) + '\n', encoding='utf-8')
     validate_candidate(exe, provenance, root=ROOT, assets=assets)
     print(exe)
-    print('version=' + VERSION)
+    print('version=' + QT_RELEASE_VERSION)
     print('sha256=' + sha)
 
 

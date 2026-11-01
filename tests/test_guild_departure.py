@@ -56,6 +56,23 @@ class DepartureTests(unittest.TestCase):
         self.assertEqual(self.h.membership.check.call_count,1)
         self.h.membership.check.side_effect=None
         self.assertEqual(self.call()[0],200)
+    def test_local_logout_remains_available_during_discord_outage(self):
+        self.h.membership.check.side_effect=MembershipUnavailable(5)
+        self.assertEqual(self.call('/oauth/logout',{},self.session)[0],200)
+        self.h.membership.check.assert_not_called()
+        self.assertEqual(self.call('/enroll',{'name':'New','realm':'Realm'},self.session)[0],401)
+    def test_owner_credential_revocation_remains_available_during_discord_outage(self):
+        self.h.membership.check.side_effect=MembershipUnavailable(5)
+        result=self.call('/credentials/revoke',{'name':'Druid','realm':'Realm'},self.session)
+        self.assertEqual(result[0],200)
+        self.h.membership.check.assert_not_called()
+        with e.database(self.h.path) as con:
+            self.assertIsNotNone(con.execute('SELECT revoked_at FROM client_tokens WHERE token_hash=?',
+                (o.digest(self.token),)).fetchone()[0])
+    def test_membership_dependent_writes_still_fail_closed_during_outage(self):
+        self.h.membership.check.side_effect=MembershipUnavailable(5)
+        self.assertEqual(self.call('/credentials/rotate',{'name':'Druid','realm':'Realm'},self.session)[0],503)
+        self.assertEqual(self.call('/registrations/unregister',{'name':'Druid','realm':'Realm'},self.session)[0],503)
     def test_rejoin_requires_fresh_same_owner_login_and_token_rotation_stays_private(self):
         self.public();self.h.membership.check.return_value=False
         self.assertEqual(self.call()[0],403)
@@ -188,7 +205,7 @@ class DepartureTests(unittest.TestCase):
         with self.assertRaises(o.Denied):self.h.service.handoff(handoff)
 
     def test_unused_predeparture_enrollment_authorization_is_expired(self):
-        code=e.issue_authorization(self.h.path,principal=e.Principal(123,456),
+        code=e.issue_authorization(self.h.path,principal=e.Principal(123,int(o.AUTHORIZED_GUILD_ID)),
             name='Unclaimed',realm='Realm',session_reference='synthetic-old-session')
         self.h.membership.check.return_value=False;self.assertEqual(self.call()[0],403)
         self.h.membership.check.return_value=True

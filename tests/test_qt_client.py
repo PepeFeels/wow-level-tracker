@@ -1,18 +1,26 @@
 """Offline Qt binding checks. No product profile, game folder or network access."""
 import sys
+import os
+import subprocess
 import tempfile
 import unittest
 from concurrent.futures import Future
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'windows'))
 
 
 class FakePreferences:
+    def __init__(self):
+        self.saved_path = ''
+
     def wow_root(self):
         return ''
+
+    def saved_file(self):
+        return self.saved_path
 
 
 class FakeJournal:
@@ -68,6 +76,22 @@ class FakeBackend:
 
     def choose_savedvariables(self, path):
         self.calls.append(('savedvariables', path))
+
+    def discover_installations(self):
+        self.calls.append('discover')
+        return []
+
+    def addon_manager(self):
+        return type('Manager', (), {
+            'target': Path('C:/SyntheticWoW/Interface/AddOns/GuildLevelTracker'),
+            'check_path': lambda self: None,
+            'owned': lambda self, _known: False})()
+
+    def install_addon(self):
+        self.calls.append('install_addon')
+
+    def remove_addon(self):
+        self.calls.append('remove_addon')
 
     def file_text(self):
         return 'synthetic-snapshot'
@@ -130,22 +154,174 @@ class QtClientTests(unittest.TestCase):
         finally:
             window.close()
 
+    def test_application_window_and_tray_use_the_existing_product_logo(self):
+        from PySide6.QtWidgets import QApplication
+        from qt_client import ClientWindow
+        from qt_prototype import PRODUCT_ICON, product_icon
+        app = QApplication.instance() or QApplication([])
+        app.setWindowIcon(product_icon())
+        with patch('qt_client.QSystemTrayIcon.isSystemTrayAvailable', return_value=True):
+            window = ClientWindow(FakeBackend())
+        try:
+            self.assertFalse(app.windowIcon().isNull())
+            self.assertFalse(window.windowIcon().isNull())
+            self.assertFalse(window.tray.icon().isNull())
+            self.assertEqual(PRODUCT_ICON.name, 'WoW_Forever_Logo.png')
+            self.assertEqual(window.windowIcon().pixmap(32, 32).toImage(),
+                             product_icon().pixmap(32, 32).toImage())
+            self.assertEqual(window.tray.icon().pixmap(32, 32).toImage(),
+                             product_icon().pixmap(32, 32).toImage())
+        finally:
+            window.close()
+
+    def test_development_footer_is_two_lines_and_status_labels_fit(self):
+        from PySide6.QtWidgets import QLabel
+        from qt_prototype import MainWindow
+        from product_version import DEVELOPMENT_VERSION
+        window = MainWindow()
+        try:
+            footer = next(widget for widget in window.findChildren(QLabel)
+                          if widget.text().startswith('Version: '))
+            self.assertEqual(footer.text(), f'Version: {DEVELOPMENT_VERSION}\nProperty of: Not you')
+            self.assertGreaterEqual(footer.minimumHeight(), footer.fontMetrics().lineSpacing() * 2)
+        finally:
+            window.close()
+
+    def test_two_page_navigation_contains_responsive_three_column_settings(self):
+        from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton
+        window = self.make_window(FakeBackend())
+        try:
+            navigation = [button.text() for button in window.findChildren(QPushButton, 'navButton')]
+            self.assertEqual(navigation, ['Overview', 'Settings'])
+            self.assertEqual(window.pages.count(), 2)
+            self.assertEqual(set(window.settings_cards), {'Settings', 'Setup', 'About'})
+            self.assertIsNotNone(window.pages.widget(0).findChild(QCheckBox, 'automaticSync'))
+            self.assertEqual(set(window.setup_controls), {
+                'sign_in', 'choose_installation', 'register', 'discover',
+                'install_addon', 'remove_addon'})
+            self.assertIsNotNone(window.choose_savedvariables)
+            self.assertIsNotNone(window.logout_button)
+            self.assertIsNotNone(window.settings_receiver_button)
+
+            window.show()
+            window.resize(1200, 800)
+            app = QApplication.instance()
+            app.processEvents()
+            window.select_page(1)
+            app.processEvents()
+            self.assertEqual([window.settings_grid.getItemPosition(i)[:2]
+                              for i in range(3)], [(0, 0), (0, 1), (0, 2)])
+            window.resize(1536, 1000)
+            app.processEvents()
+            self.assertEqual([window.settings_grid.getItemPosition(i)[1]
+                              for i in range(3)], [0, 1, 2])
+            self.assertTrue(max(window.settings_grid.itemAt(i).widget().width()
+                                for i in range(3)) > 0)
+
+            # At this window width the viewport is below the old fixed 900px
+            # breakpoint, while still wide enough for three usable cards.
+            window.resize(1200, 800)
+            app.processEvents()
+            self.assertEqual([window.settings_grid.getItemPosition(i)[:2]
+                              for i in range(3)], [(0, 0), (0, 1), (0, 2)])
+            widths = [window.settings_cards[name][0].width()
+                      for name in ('Settings', 'Setup', 'About')]
+            self.assertLessEqual(max(widths) - min(widths), 2, widths)
+            self.assertGreaterEqual(min(widths), window._settings_minimum_card_width)
+
+            window.resize(1100, 800)
+            app.processEvents()
+            self.assertEqual([window.settings_grid.getItemPosition(i)[:2]
+                              for i in range(3)], [(0, 0), (0, 1), (1, 0)])
+
+            window.resize(850, 800)
+            app.processEvents()
+            self.assertEqual([window.settings_grid.getItemPosition(i)[:2]
+                              for i in range(3)], [(0, 0), (1, 0), (2, 0)])
+        finally:
+            window.close()
+
+    def test_setup_statuses_reflect_verified_state_and_fail_closed(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        backend = FakeBackend()
+        backend.user = 'synthetic-user'
+        backend.installation_path = SimpleNamespace(root=Path('C:/SyntheticWoW'))
+        backend.preferences.saved_path = 'C:/SyntheticWoW/GuildLevelTracker.lua'
+        backend.enrolled_keys.add('Testhero|Testrealm')
+        class Manager:
+            target = SimpleNamespace(exists=lambda: True)
+            def check_path(self):
+                return None
+            def owned(self, _known):
+                return True
+        backend.addon_manager = lambda: Manager()
+        window = self.make_window(backend)
+        try:
+            window.refresh()
+            window.table.selectRow(0)
+            window._refresh_setup_statuses()
+            status = {name: widget.text() for name, widget in window.setup_status.items()}
+            self.assertEqual(status['discord'], 'Signed in')
+            self.assertEqual(status['installation'], 'Installation selected and verified')
+            self.assertEqual(status['savedvariables'], 'Selected and readable')
+            self.assertEqual(status['registration'], 'Registered')
+            self.assertEqual(status['addon_install'], 'Installed (verified)')
+            self.assertEqual(status['addon_remove'], 'Installed (verified)')
+            self.assertEqual(window.saved_path_label.text(), backend.preferences.saved_path)
+
+            backend.addon_manager = lambda: type('UnknownManager', (), {
+                'target': SimpleNamespace(exists=lambda: True),
+                'check_path': lambda self: None,
+                'owned': lambda self, _known: False})()
+            window._refresh_setup_statuses()
+            self.assertEqual(window.setup_status['addon_install'].text(),
+                             'Unknown or modified; preserved')
+            self.assertEqual(window.setup_status['addon_install'].property('statusKind'), 'warning')
+        finally:
+            window.close()
+
+    def test_development_version_matches_qt_title_and_version_command(self):
+        import io
+        import qt_client
+        from product_version import DEVELOPMENT_VERSION, VERSION
+        backend = FakeBackend()
+        window = self.make_window(backend)
+        try:
+            self.assertEqual(window.windowTitle(), f"Pepe's Level Tracker {DEVELOPMENT_VERSION}")
+        finally:
+            window.close()
+        output = io.StringIO()
+        with patch.object(sys, 'argv', ['qt_client.py', '--version']), patch('sys.stdout', output):
+            self.assertEqual(qt_client.main(), 0)
+        self.assertEqual(output.getvalue().strip(), DEVELOPMENT_VERSION)
+        self.assertEqual(VERSION, '0.2.0')
+
+    def test_windows_app_user_model_id_setter_is_platform_gated(self):
+        import qt_client
+        with patch.object(qt_client.os, 'name', 'posix'):
+            self.assertIsNone(qt_client.set_windows_app_user_model_id())
+
     def test_discord_login_account_page_and_logout_are_delegated(self):
         from PySide6.QtWidgets import QPushButton
         backend = FakeBackend()
         window = self.make_window(backend)
         try:
             window.login_button.click()
+            self.assertEqual(window.feedback.text(), 'Discord sign-in…')
             self.complete(window)
             self.assertIn('login', backend.calls)
+            self.assertEqual(window.feedback.text(), 'Ready')
             self.assertIn('123456789', window.findChild(__import__('PySide6.QtWidgets', fromlist=['QLabel']).QLabel, 'characterName').text())
             window.login_button.click()
             self.assertEqual(window.pages.currentIndex(), 1)
-            logout = next(b for b in window.findChildren(QPushButton) if b.text() == 'Log out of Discord')
+            logout = next(b for b in window.findChildren(QPushButton) if b.text() == 'Log out')
             logout.click()
+            self.assertEqual(window.feedback.text(), 'Logging out…')
             self.complete(window)
             self.assertIn('logout', backend.calls)
             self.assertIsNone(backend.user)
+            self.assertEqual(window.feedback.text(), 'Ready')
         finally:
             window.close()
 
@@ -168,7 +344,7 @@ class QtClientTests(unittest.TestCase):
             with patch.object(QInputDialog, 'getText', return_value=('https://staging.invalid', True)):
                 window.receiver_button.click()
             self.assertIn(('receiver', 'https://staging.invalid'), backend.calls)
-            self.assertEqual(window.pages.count(), 4)
+            self.assertEqual(window.pages.count(), 2)
         finally:
             window.close()
 
@@ -185,6 +361,7 @@ class QtClientTests(unittest.TestCase):
             window.sync_button.click()
             self.complete(window)
             self.assertIn(('sync', False), backend.calls)
+            self.assertEqual(window.feedback.text(), 'Sync: 1 sent, 0 skipped, 0 failed')
             window.auto.setChecked(True)
             window.watch_file()
             self.complete(window)
@@ -194,6 +371,55 @@ class QtClientTests(unittest.TestCase):
                 window.unregister_selected()
             self.complete(window)
             self.assertIn(('unregister', 'Testhero', 'Testrealm'), backend.calls)
+        finally:
+            window.close()
+
+    def test_automatic_sync_does_not_send_until_file_is_stable_and_character_is_enrolled(self):
+        from browser_client import WorkflowError
+        backend = FakeBackend()
+        backend.file_text = Mock(return_value='synthetic-savedvariables')
+        backend.observer = Mock()
+        backend.observer.observe.return_value = False
+        window = self.make_window(backend)
+        try:
+            window.auto.setChecked(True)
+            backend.file_text.side_effect = WorkflowError('No SavedVariables file selected')
+            window.watch_file()
+            self.assertFalse(any(call[0] == 'sync' for call in backend.calls
+                                 if isinstance(call, tuple)))
+
+            backend.file_text.side_effect = None
+            window.watch_file()
+            backend.observer.observe.assert_called_with('synthetic-savedvariables')
+            self.assertFalse(any(call[0] == 'sync' for call in backend.calls
+                                 if isinstance(call, tuple)))
+
+            backend.enrolled_keys.add('Testhero|Testrealm')
+            backend.observer.observe.return_value = True
+            window.watch_file()
+            self.complete(window)
+            self.assertIn(('sync', True), backend.calls)
+        finally:
+            window.close()
+
+    def test_preference_write_failure_restores_actual_checkbox_state(self):
+        backend = FakeBackend()
+        window = self.make_window(backend)
+        try:
+            backend.set_automatic = Mock(side_effect=OSError('synthetic write failure'))
+            window.auto.setChecked(True)
+            self.assertFalse(window.auto.isChecked())
+            self.assertIn('could not be saved', window.feedback.text())
+        finally:
+            window.close()
+
+        backend = FakeBackend()
+        window = self.make_window(backend)
+        try:
+            backend.set_autostart = Mock(side_effect=OSError('synthetic registry failure'))
+            window.startup.setChecked(True)
+            self.assertFalse(window.startup.isChecked())
+            self.assertIn('could not be verified', window.feedback.text())
         finally:
             window.close()
 
@@ -284,7 +510,7 @@ class QtClientTests(unittest.TestCase):
         from PySide6.QtWidgets import QFileDialog, QInputDialog
         window = self.make_window(FakeBackend())
         try:
-            window.pending = (Future(), None)
+            window.pending = (Future(), None, 'Busy…')
             with patch.object(QInputDialog, 'getText') as receiver_dialog, \
                  patch.object(QFileDialog, 'getOpenFileName') as file_dialog:
                 window.edit_receiver()
@@ -295,17 +521,113 @@ class QtClientTests(unittest.TestCase):
             window.pending = None
             window.close()
 
+    def test_discord_labels_and_development_footer_fit_at_windows_scale_factors(self):
+        child = r'''import sys
+from pathlib import Path
+root = Path.cwd()
+sys.path.insert(0, str(root / "windows"))
+sys.path.insert(0, str(root / "tests"))
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from product_version import DEVELOPMENT_VERSION
+from test_qt_client import FakeBackend, QtClientTests
+app = QApplication.instance() or QApplication([])
+window = QtClientTests.make_window(FakeBackend())
+app.processEvents()
+for name in ("status", "characterName"):
+    widget = window.findChild(QLabel, name)
+    required = widget.fontMetrics().height() + widget.contentsMargins().top() + widget.contentsMargins().bottom()
+    assert widget.height() >= required, (name, widget.height(), required)
+version = next(label for label in window.findChildren(QLabel) if label.objectName() == "muted" and label.text().startswith("Version:"))
+assert version.text() == f"Version: {DEVELOPMENT_VERSION}\nProperty of: Not you"
+assert version.height() >= version.fontMetrics().lineSpacing() * 2 + version.contentsMargins().top() + version.contentsMargins().bottom()
+def assert_settings_controls_fit():
+    for button in window.pages.widget(1).findChildren(QPushButton):
+        if button.isVisible():
+            required = button.fontMetrics().horizontalAdvance(button.text())
+            assert required <= button.contentsRect().width(), (button.text(), required, button.width())
+window.select_page(1)
+window.resize(1536, 1000)
+app.processEvents()
+assert [window.settings_grid.getItemPosition(i)[1] for i in range(3)] == [0, 1, 2]
+widths = [window.settings_cards[name][0].width() for name in ("Settings", "Setup", "About")]
+assert max(widths) - min(widths) <= 2, widths
+assert_settings_controls_fit()
+window.resize(1200, 800)
+app.processEvents()
+assert [window.settings_grid.getItemPosition(i)[:2] for i in range(3)] == [(0, 0), (0, 1), (0, 2)]
+widths = [window.settings_cards[name][0].width() for name in ("Settings", "Setup", "About")]
+assert max(widths) - min(widths) <= 2, widths
+assert min(widths) >= window._settings_minimum_card_width, widths
+assert_settings_controls_fit()
+window.resize(1100, 800)
+app.processEvents()
+assert [window.settings_grid.getItemPosition(i)[:2] for i in range(3)] == [(0, 0), (0, 1), (1, 0)]
+assert_settings_controls_fit()
+window.resize(850, 800)
+app.processEvents()
+assert [window.settings_grid.getItemPosition(i)[:2] for i in range(3)] == [(0, 0), (1, 0), (2, 0)]
+assert_settings_controls_fit()
+window.close()
+'''
+        for scale in ('1.0', '1.25', '1.5'):
+            with self.subTest(scale=scale):
+                environment = {
+                    **os.environ,
+                    'QT_QPA_PLATFORM': 'offscreen',
+                    'QT_SCALE_FACTOR': scale,
+                }
+                result = subprocess.run(
+                    [sys.executable, '-B', '-c', child], cwd=ROOT,
+                    env=environment, capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_setup_step_uses_existing_login_operation(self):
-        from PySide6.QtWidgets import QPushButton
         backend = FakeBackend()
         window = self.make_window(backend)
         try:
-            window.select_page(2)
-            login = next(button for button in window.pages.widget(2).findChildren(QPushButton)
-                         if button.text() == '1. Sign in with Discord')
+            window.select_page(1)
+            login = window.setup_controls['sign_in']
+            self.assertEqual(login.text(), 'Sign in')
             login.click()
             self.complete(window)
             self.assertEqual(backend.user, '123456789')
+        finally:
+            window.close()
+
+    def test_settings_and_setup_controls_keep_existing_actions_reachable(self):
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        backend = FakeBackend()
+        window = self.make_window(backend)
+        try:
+            window.select_page(1)
+            with patch.object(QFileDialog, 'getExistingDirectory', return_value='C:/SyntheticWoW'):
+                window.setup_controls['choose_installation'].click()
+            self.assertIn(('installation', 'C:/SyntheticWoW'), backend.calls)
+
+            with patch.object(QFileDialog, 'getOpenFileName',
+                              return_value=('C:/Synthetic/GuildLevelTracker.lua', '')):
+                window.choose_savedvariables.click()
+            self.assertIn(('savedvariables', 'C:/Synthetic/GuildLevelTracker.lua'), backend.calls)
+
+            window.setup_controls['discover'].click()
+            self.assertIn('discover', backend.calls)
+            self.assertEqual(window.setup_status['discovery'].text(),
+                             'No verified installations found')
+
+            window.table.selectRow(0)
+            with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
+                window.setup_controls['register'].click()
+            self.complete(window)
+            self.assertIn(('enroll', 'Testhero', 'Testrealm'), backend.calls)
+
+            with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
+                window.setup_controls['install_addon'].click()
+            self.complete(window)
+            self.assertIn('install_addon', backend.calls)
+            with patch.object(QMessageBox, 'question', return_value=QMessageBox.Yes):
+                window.setup_controls['remove_addon'].click()
+            self.complete(window)
+            self.assertIn('remove_addon', backend.calls)
         finally:
             window.close()
 
@@ -618,7 +940,7 @@ class QtClientTests(unittest.TestCase):
             self.assertEqual(qt_client.main(), 0)
             backend.assert_called_once_with(defer_profile_creation=True)
             window = window_type.return_value
-            window.select_page.assert_called_once_with(2)
+            window.select_page.assert_called_once_with(1)
             window.show.assert_called_once_with()
             instance.return_value.close.assert_called_once_with()
             self.assertEqual(backend.return_value.mock_calls, [])
@@ -642,7 +964,6 @@ class QtClientTests(unittest.TestCase):
 
     def test_onboard_backend_does_not_create_profile_until_explicit_action(self):
         from qt_backend import QtBackend
-        from gui_preferences import GuiPreferences
         class Settings:
             def current(self):
                 return 'https://example.invalid'
@@ -650,12 +971,61 @@ class QtClientTests(unittest.TestCase):
                 return object()
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder) / 'product-profile'
-            backend = QtBackend(profile, settings=Settings(), preferences=GuiPreferences(profile),
-                                startup=object(), defer_profile_creation=True)
+            backend = QtBackend(profile, settings=Settings(), startup=object(),
+                                defer_profile_creation=True)
+            self.assertTrue(backend.automatic())
             self.assertFalse(profile.exists())
             backend.set_automatic(False)
             self.assertTrue((profile / '.wlt-profile-owner').is_file())
             self.assertFalse(backend.automatic())
+
+    def test_new_profile_defaults_are_persisted_but_existing_missing_value_stays_off(self):
+        from qt_backend import QtBackend
+        from gui_preferences import GuiPreferences
+        from profile_data import OWNER, MARKER
+        class Settings:
+            def current(self):
+                return 'https://example.invalid'
+            def client(self, receiver):
+                return object()
+        with tempfile.TemporaryDirectory() as folder:
+            fresh = Path(folder) / 'fresh-profile'
+            first = QtBackend(fresh, settings=Settings(), startup=object())
+            self.assertTrue(first.automatic())
+            self.assertTrue(GuiPreferences(fresh).automatic())
+
+            existing = Path(folder) / 'existing-profile'
+            existing.mkdir()
+            (existing / MARKER).write_bytes(OWNER)
+            old = QtBackend(existing, settings=Settings(), startup=object())
+            self.assertFalse(old.automatic())
+            self.assertFalse((existing / 'gui_preferences.json').exists())
+
+    def test_default_qt_profile_reuses_only_legacy_preferences_not_credentials(self):
+        from qt_backend import QtBackend
+        from profile_data import profile_root
+        class Settings:
+            def current(self):
+                return 'https://example.invalid'
+            def client(self, receiver):
+                return object()
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'LOCALAPPDATA': folder}):
+            old = Path(folder) / 'WoWLevelTracker'
+            old.mkdir()
+            preference = old / 'gui_preferences.json'
+            preference.write_text('{"auto_sync":false,"saved_file":"C:/Synthetic/GuildLevelTracker.lua","wow_root":"C:/Synthetic/WoW"}', encoding='utf-8')
+            credentials = old / 'oauth_characters.dpapi'
+            credentials.write_bytes(b'SYNTHETIC-LEGACY-CREDENTIAL-BYTES')
+            before = {item.name: item.read_bytes() for item in old.iterdir()}
+            backend = QtBackend(settings=Settings(), startup=object(), defer_profile_creation=True)
+            self.assertTrue(backend.legacy_profile_detected)
+            self.assertFalse(backend.automatic())
+            self.assertEqual(backend.preferences.saved_file(), 'C:/Synthetic/GuildLevelTracker.lua')
+            self.assertFalse(profile_root().exists())
+            backend.set_automatic(False)
+            self.assertFalse(backend.automatic())
+            self.assertEqual({item.name: item.read_bytes() for item in old.iterdir()}, before)
+            self.assertEqual(credentials.read_bytes(), b'SYNTHETIC-LEGACY-CREDENTIAL-BYTES')
 
     def test_onboard_existing_owned_profile_is_read_only_and_foreign_profile_refused(self):
         from qt_backend import QtBackend

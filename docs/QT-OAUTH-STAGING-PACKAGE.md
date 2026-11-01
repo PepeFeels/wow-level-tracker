@@ -56,7 +56,10 @@ sudo -u wlt-oauth-staging .venv/bin/python -B -m tools.init_pilot_db --path /var
 
 The initializer refuses an existing file. Never copy or migrate an old
 receiver database. The service template references the same path and binds
-only to `127.0.0.1:18869`.
+only to `127.0.0.1:18870`. Its `ProtectSystem=strict` and sole
+`ReadWritePaths=/var/lib/wlt-oauth-staging` rule prevent writes to an existing
+pilot database or backup elsewhere. `InaccessiblePaths=/var/lib/wlt-level-tracker`
+also hides the known pilot state directory from the staging process.
 
 Create `/etc/wlt-oauth-staging/receiver.env` from
 `deploy/staging/oauth/receiver.env.example` with approved nonsecret IDs,
@@ -91,3 +94,45 @@ python3.14 -B -m tools.init_pilot_db --path "$test_dir/synthetic.db"
 The smoke uses a new disposable path. The earlier `/var/lib/wlt-oauth-staging`
 command is the **one-time** real DB initialization step after approval. Never
 run a smoke check against a live database.
+
+## Read-only preflight and verification
+
+Before any approved installation, record state without changing it:
+
+```sh
+systemctl status wlt-oauth-receiver.service wlt-oauth-staging.service --no-pager
+systemctl cat wlt-oauth-receiver.service
+ss -ltnp | grep -E ':(18868|18870)\\b'
+findmnt -T /var/lib/wlt-oauth-staging
+readlink -e /var/lib/wlt-oauth-staging
+test ! -e /var/lib/wlt-oauth-staging/staging.db
+find /var/lib/wlt-level-tracker -maxdepth 2 -type f -name 'pilot.db*' -printf '%m %u:%g %p\\n'
+```
+
+Stop if the staging path exists unexpectedly, resolves through a symlink, port
+18870 is occupied, or any proposed command names a pilot or backup path. Do not
+hash or query the pilot database: this package does not need to read it.
+
+After a separately approved start, use only nonsecret metadata and the staging
+database for verification:
+
+```sh
+systemctl show wlt-oauth-staging.service -p User -p Group -p WorkingDirectory -p StateDirectory -p LoadCredential -p ExecStart -p ReadWritePaths -p InaccessiblePaths
+ss -ltnp | grep -E ':18870\\b'
+stat -c '%U:%G %a %n' /var/lib/wlt-oauth-staging /var/lib/wlt-oauth-staging/staging.db
+sqlite3 -readonly /var/lib/wlt-oauth-staging/staging.db 'PRAGMA query_only=ON; PRAGMA quick_check;'
+journalctl -u wlt-oauth-staging.service --since today --no-pager
+```
+
+Do not print credential contents, OAuth/session tokens, codes or user records.
+
+## Staging-only rollback
+
+Rollback never restores, copies or edits a database. Isolate the test client,
+stop and disable only `wlt-oauth-staging.service`, and remove only a separately
+approved staging route after comparing it with the pre-change snapshot. Keep
+the staging database, credentials and logs restricted for review. Do not delete
+the service account or directories during incident rollback. Verify that port
+18870 is no longer listening and that the pilot service, its database and its
+backups have not been addressed by any rollback command. Never use a global
+Tailscale reset command.

@@ -56,6 +56,24 @@ class InstallerSafetyTests(unittest.TestCase):
             self.assertIn("HasReparseParent(ExpandConstant('{app}\\" + path + "'))", text)
         self.assertIn('CompareText(Existing, Target)', text)  # Do not remove another installation's startup.
 
+    def test_initialize_setup_does_not_expand_app_before_it_is_initialized(self):
+        text = (ROOT/'installer/WoWForeverLevelTrackerQt.iss').read_text()
+        initialize_setup = text.split('function InitializeSetup: Boolean;', 1)[1].split(
+            'function PrepareToInstall', 1)[0]
+        self.assertNotIn('{app}', initialize_setup)
+        self.assertNotIn('OwnedQtLocation;', initialize_setup)
+        self.assertIn("OwnedQtLocationAt(ExpandConstant('{localappdata}\\Programs\\PepeLevelTrackerQt'))",
+                      initialize_setup)
+        self.assertIn("LoadStringFromFile(Path + '\\installation-owner.txt', Owner)", text)
+        self.assertIn('function OwnedQtLocation: Boolean;', text)
+
+    def test_only_initialize_setup_uses_preinstall_ownership_capture(self):
+        text = (ROOT/'installer/WoWForeverLevelTrackerQt.iss').read_text()
+        self.assertIn('QtOwnedAtSetupStart := DirExists(ExpandConstant', text)
+        self.assertIn('LegacyOwnedAtSetupStart := OwnedLegacyTkLocation;', text)
+        self.assertIn("if DirExists(ExpandConstant('{app}')) and not OwnedQtLocation then", text)
+        self.assertIn('Result := SafeQtLocation and OwnedQtLocation;', text)
+
     def test_synthetic_fixture_preservation_and_existing_destination_refusal(self):
         with tempfile.TemporaryDirectory() as folder:
             output = fixtures.create(Path(folder)/'fresh')

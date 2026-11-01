@@ -62,3 +62,54 @@ class PreferencesTests(unittest.TestCase):
         self.settings.set_automatic(False)
         self.assertFalse(self.settings.automatic())
         self.assertTrue(self.settings.saved_file())
+
+    def test_new_profile_default_is_in_memory_until_an_explicit_preference_write(self):
+        profile = self.root / 'new-profile'
+        settings = GuiPreferences(profile, default_auto_sync=True)
+        self.assertTrue(settings.automatic())
+        self.assertFalse(profile.exists())
+
+        selected = self.file('new-account')
+        settings.select_file(selected)
+        self.assertTrue(json.loads(settings.path.read_text())['auto_sync'])
+        restarted = GuiPreferences(profile)
+        self.assertTrue(restarted.automatic())
+        restarted.set_automatic(False)
+        self.assertFalse(GuiPreferences(profile).automatic())
+
+    def test_existing_preferences_without_auto_sync_keep_the_legacy_off_default(self):
+        profile = self.root / 'existing-profile'
+        profile.mkdir()
+        settings = GuiPreferences(profile)
+        settings.path.write_text('{"saved_file":""}', encoding='utf-8')
+        self.assertFalse(settings.automatic())
+        self.assertEqual(json.loads(settings.path.read_text()), {'saved_file': ''})
+
+    def test_legacy_preferences_are_read_only_until_new_profile_is_explicitly_created(self):
+        legacy = self.root / 'WoWLevelTracker' / 'gui_preferences.json'
+        legacy.parent.mkdir()
+        legacy.write_text('{"auto_sync":false,"saved_file":"C:/Synthetic/GuildLevelTracker.lua","wow_root":"C:/Synthetic/WoW"}', encoding='utf-8')
+        target = self.root / 'WoWForeverLevelTracker'
+        settings = GuiPreferences(target, default_auto_sync=False, legacy_preferences=legacy)
+        before = legacy.read_bytes()
+        self.assertFalse(settings.automatic())
+        self.assertEqual(settings.saved_file(), 'C:/Synthetic/GuildLevelTracker.lua')
+        self.assertFalse(target.exists())
+        self.assertEqual(legacy.read_bytes(), before)
+        settings.initialize_new_profile_defaults()
+        self.assertFalse(settings.automatic())
+        self.assertEqual(settings.saved_file(), 'C:/Synthetic/GuildLevelTracker.lua')
+        self.assertEqual(legacy.read_bytes(), before)
+
+    def test_legacy_missing_autosync_key_keeps_off_and_explicit_on_is_preserved(self):
+        legacy = self.root / 'legacy.json'
+        legacy.write_text('{"saved_file":""}', encoding='utf-8')
+        target = self.root / 'new-profile'
+        settings = GuiPreferences(target, default_auto_sync=False, legacy_preferences=legacy)
+        self.assertFalse(settings.automatic())
+        settings.initialize_new_profile_defaults()
+        self.assertFalse(GuiPreferences(target).automatic())
+        other = self.root / 'legacy-on.json'
+        other.write_text('{"auto_sync":true}', encoding='utf-8')
+        imported = GuiPreferences(self.root / 'from-on', legacy_preferences=other)
+        self.assertTrue(imported.automatic())

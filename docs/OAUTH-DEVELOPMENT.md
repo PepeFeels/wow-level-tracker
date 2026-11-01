@@ -9,11 +9,6 @@ Use a Discord developer application controlled by the project. Configure these
 server-only environment variables using a private runtime environment, never source,
 release assets, chat, SavedVariables or Windows configuration:
 
-- WLT_ALLOWED_DISCORD_USER_IDS: mandatory explicit pilot account policy. Exactly
-  ONE canonical positive numeric Discord user ID is accepted (unsigned 64-bit).
-  This must be the operator's actual Discord account ID, not the guild ID or a
-  Tailscale ID. No real ID is selected here. Missing/malformed/multiple values
-  stop startup even in loopback test mode; wildcards and disable values are rejected.
 - WLT_DISCORD_CLIENT_ID: application client ID.
 - WLT_DISCORD_CLIENT_SECRET: confidential application secret, receiver only.
 - WLT_DISCORD_BOT_TOKEN: separate server-only bot credential for fresh member
@@ -25,16 +20,15 @@ release assets, chat, SavedVariables or Windows configuration:
 - WLT_DISCORD_REDIRECT_URI: exactly that origin followed by /oauth/callback.
 
 Register that exact callback URI in Discord. No real URI is selected in this repo.
-Scopes: identify and guilds.members.read; do not request email or bot privileges.
+Scope: `identify`; membership is verified with the receiver's separate bot
+credential. Do not request email or user OAuth guild scopes.
 The provider's metadata at
 https://discord.com/.well-known/oauth-authorization-server advertises S256 in
 code_challenge_methods_supported (verified 2026-10-23). S256 is always used here;
 there is no silent downgrade. Use the confidential receiver-owned application,
 not a client secret embedded in a public desktop application.
 References: https://docs.discord.com/developers/topics/oauth2 and
-https://docs.discord.com/developers/resources/user#get-current-user-guild-member.
-Discord's optional pending membership flag is accepted when absent in an otherwise
-verified member response; explicit pending=true or nonboolean values deny login.
+https://docs.discord.com/developers/resources/guild#get-guild-member.
 
 ## Executable development entrypoints
 
@@ -143,38 +137,49 @@ after rejoin. They are bounded; capacity pressure invalidates transient logins
 rather than admitting stale authentication. Multiple receiver processes remain
 unsupported; deployment needs a shared ordering strategy before enabling them.
 
-Revocation/logout remain available without a fresh membership grant, so an outage
-does not prevent reducing credentials. No operation releases or transfers ownership,
+Data reads/writes and capability creation fail closed when live membership cannot
+be verified. Local logout and owner-scoped credential revocation validate the
+issued session locally and remain available during a Discord outage because they
+only remove access. No operation releases or transfers ownership,
 reactivates inactive registrations, decreases level, or restores visibility after
 rejoin. External Discord identity and membership checks remain mocked in testing.
 
-## Mandatory single-user pilot boundary
+## Discord guild membership authorization
 
-The existing isolated OAuth receiver requires WLT_ALLOWED_DISCORD_USER_IDS at
-startup. Despite the plural variable name, the current pilot accepts exactly one
-ID; comma-separated values (including duplicates), JSON lists, zero, signs, leading
-zeroes, non-ASCII digits, wildcard/off/disabled values and values above unsigned
-64-bit range are invalid. Outer whitespace is trimmed. There is no unrestricted
-mode or automatic default, including for loopback tests. Tests use explicit
-synthetic IDs only. Widening/removing the policy requires an explicit future
-release decision and reviewed implementation; it is not a configuration bypass.
+The configured guild ID `1549012880215638086` is the account-level allow rule;
+there is no individual Discord user-ID allowlist or `WLT_ALLOWED_DISCORD_USER_IDS`
+setting. OAuth identifies the Discord account, then the receiver's server-only bot
+credential checks membership through Discord's guild-member endpoint. The OAuth
+scope is only `identify`. The check fails closed on API errors and runs during
+OAuth, handoff, and all authenticated data/capability operations. Positive
+membership results are not cached. Local logout and owner-scoped credential
+revocation are the only membership-check exceptions; both require a valid local
+session and only remove access. The bot token remains private in systemd credentials
+and must have read access to the configured guild.
 
-Policy is validated into immutable startup configuration; changing the configured
-ID requires restarting only the isolated receiver after approval. Each OAuth
-identity is checked immediately after server-side /users/@me verification, before
-guild lookup or handoff. Handoff and every session authorization check the account
+Each OAuth identity is checked immediately after server-side `/users/@me`
+verification, before handoff. Handoff and every session authorization check the account
 and configured guild again. Character tokens are checked against the durable
 original registration owner both before membership lookup and inside the write
-transaction. Enrollment, updates, rotation/recovery and revocation cannot rely
-solely on previously issued credentials. Request-supplied user IDs/policy flags
+transaction. Enrollment, updates, rotation/recovery cannot rely solely on
+previously issued credentials. Request-supplied user IDs/policy flags
 never choose the authenticated principal or alter the policy.
 
-Disallowed identities receive generic HTTP 403 unauthorized responses without
-account IDs, allowlist contents or tokens. Invalid/revoked credentials remain
-HTTP 401. Existing credentials/registrations for other owners are preserved, but
-they cannot authorize pilot operations. Rejected attempts do not hide, revoke or
-modify unrelated owners. Legacy receiver helpers and the Phase 1 schema remain
-unchanged; only the supported isolated OAuth adapter enforces this pilot policy.
-No policy environment file was created, no active service changed and no real
-Discord account was configured. The existing Windows EXE uses the same wire
-protocol and is not modified by this receiver-only restriction.
+Nonmembers receive generic HTTP 403 responses without account IDs or tokens.
+Invalid/revoked credentials remain HTTP 401. Durable character ownership checks
+continue to constrain each bearer token to its registered owner. Departure handling
+applies only to the confirmed Discord owner. Legacy receiver helpers and the Phase 1
+schema remain unchanged; only the supported isolated OAuth adapter enforces this
+policy. No active service changed and no real Discord account was configured.
+The existing Windows EXE uses the same OAuth callback path and wire protocol; the
+origin and callback remain configurable as before. Rate limits are keyed by bounded
+login/poll identifiers and digests of validated bearer credentials, not peer IP or
+forwarded client headers. The global OAuth-start budget and active-login cap bound
+unauthenticated allocation; browser/callback and handoff limits are keyed only
+after their random login secrets validate. Per-login polling permits normal
+one-second handoff polling. Rate-map keys expire after one minute and the map has a hard 2,048-key
+limit; active login and session maps each cap at 1,024. The HTTP server also caps
+simultaneous request threads at 32 and drops excess accepted connections. This
+contains application work but cannot provide per-public-IP fairness
+behind Funnel, so a trusted edge/proxy source mechanism must be evaluated before
+public exposure. No Tailscale or public route was changed.

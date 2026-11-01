@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / 'windows'))
 
 import build_qt_candidate as builder
 import qt_provenance as proof_tools
-from product_version import VERSION
+from product_version import DEVELOPMENT_VERSION, VERSION
 
 
 class QtProvenanceTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class QtProvenanceTests(unittest.TestCase):
             for method in proof_tools.FROZEN_METHODS.values()) +
             f'Ran {len(proof_tools.COMMANDS)} tests in 0.001s\n\nOK\n', encoding='utf-8')
         self.record = {
-            'schema': 1, 'client_type': 'Qt', 'product_version': VERSION,
+            'schema': 1, 'client_type': 'Qt', 'product_version': DEVELOPMENT_VERSION,
             'python': '3.12.10', 'platform': 'Windows-11-synthetic',
             'pyinstaller': proof_tools.locked_versions(ROOT)['pyinstaller'],
             'pyside6': proof_tools.locked_versions(ROOT)['pyside6'],
@@ -46,6 +46,8 @@ class QtProvenanceTests(unittest.TestCase):
             'frozen_commands': {name: 'passed' for name in proof_tools.COMMANDS},
             'asset_sources': sorted(source.relative_to(ROOT).as_posix() for source in self.assets),
             'qt_plugin': 'platforms/qwindows.dll',
+            'exe_icon_source': 'design/references/WoW_Forever_Logo.png',
+            'exe_icon_source_sha256': proof_tools.digest(ROOT / 'design/references/WoW_Forever_Logo.png'),
             'dependency_lock_sha256': proof_tools.digest(ROOT / 'windows/requirements-qt-build.lock'),
             'source_test_log_sha256': proof_tools.digest(self.source_log),
             'frozen_test_log_sha256': proof_tools.digest(self.frozen_log),
@@ -184,12 +186,52 @@ class QtProvenanceTests(unittest.TestCase):
     def test_timezone_collection_and_archive_gate(self):
         command = builder.pyinstaller_command(self.root / 'work', self.root / 'dist')
         self.assertEqual(command[command.index('--collect-all') + 1], 'tzdata')
+        self.assertEqual(command[command.index('--icon') + 1], str(self.root / 'work/PepeLevelTracker.ico'))
         self.assertEqual(command[-1], str(ROOT / 'windows/qt_client.py'))
         self.assertTrue(builder.has_frozen_timezone({'tzdata\\zoneinfo\\Europe\\Stockholm'}))
         for members in ({'tzdata/zoneinfo/Europe/Berlin'},
                         {'other/tzdata/zoneinfo/Europe/Stockholm'}, set()):
             with self.subTest(members=members):
                 self.assertFalse(builder.has_frozen_timezone(members))
+
+    def test_qt_development_version_is_shared_and_product_version_is_unchanged(self):
+        self.assertEqual(VERSION, '0.2.0')
+        self.assertEqual(DEVELOPMENT_VERSION, '1.1.0')
+        version_file = self.root / 'product-version.txt'
+        builder.version_resource(version_file)
+        resource = version_file.read_text(encoding='utf-8')
+        self.assertIn('filevers=(1, 1, 0, 0)', resource)
+        self.assertIn('prodvers=(1, 1, 0, 0)', resource)
+        self.assertIn('"FileVersion",\'1.1.0\'', resource)
+        self.assertIn('"ProductVersion",\'1.1.0\'', resource)
+
+    def test_existing_product_logo_generates_multisize_ico_and_pe_icon_gate(self):
+        import struct
+        from types import SimpleNamespace
+        icon = builder.make_icon(ROOT / 'design/references/WoW_Forever_Logo.png', self.root / 'product.ico')
+        data = icon.read_bytes()
+        reserved, kind, count = struct.unpack_from('<HHH', data)
+        self.assertEqual((reserved, kind, count), (0, 1, 7))
+        for index, size in enumerate((16, 24, 32, 48, 64, 128, 256)):
+            width, height, _colors, _reserved, _planes, bits, length, offset = struct.unpack_from(
+                '<BBBBHHII', data, 6 + index * 16)
+            self.assertEqual((width or 256, height or 256, bits), (size, size, 32))
+            self.assertEqual(data[offset:offset + 8], b'\x89PNG\r\n\x1a\n')
+            self.assertGreater(length, 8)
+        pefile = SimpleNamespace(PE=lambda _path, fast_load=False: SimpleNamespace(
+            DIRECTORY_ENTRY_RESOURCE=SimpleNamespace(entries=[
+                SimpleNamespace(id=3), SimpleNamespace(id=14)])))
+        with patch.dict(sys.modules, {'pefile': pefile}):
+            self.assertTrue(builder.has_pe_icon(self.exe))
+            pefile.PE = lambda _path, fast_load=False: SimpleNamespace(
+                DIRECTORY_ENTRY_RESOURCE=SimpleNamespace(entries=[SimpleNamespace(id=3)]))
+            self.assertFalse(builder.has_pe_icon(self.exe))
+
+    def test_provenance_requires_existing_logo_source_for_exe_icon(self):
+        self.record['exe_icon_source_sha256'] = '0' * 64
+        self.write()
+        with self.assertRaisesRegex(ValueError, 'identity or build lock'):
+            self.validate()
 
     def test_provenance_rejects_missing_or_wrong_build_distribution(self):
         for name, change in (('tzdata', None), ('pyside6-pdf', '6.12.0.1')):

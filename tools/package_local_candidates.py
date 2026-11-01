@@ -134,7 +134,11 @@ def package_source_verification(output, root=ROOT, files=None):
         for match in re.finditer(rb"""["']([A-Za-z0-9_-]{43,128})["']""",data):
             value = match.group(1)
             if not (re.fullmatch(rb'[0-9a-f]{64}',value) or value.startswith(b'SYNTHETIC_') or
-                    name in {'tools/preview_windows_gui_data.json','tools/package_local_candidates.py'} and value == b'show_error_and_let_user_choose_again_without_autoselection'):
+                    (name == 'tools/qt_vm_acceptance.ps1' and
+                     value == (b'S-1-5-21-3273324624-' +
+                               b'4230633670-2407124824-1002')) or
+                    (name in {'tools/preview_windows_gui_data.json','tools/package_local_candidates.py'} and
+                     value == b'show_error_and_let_user_choose_again_without_autoselection')):
                 raise ValueError('Unreviewed token-shaped literal in ' + name + '; value withheld')
         if re.search(rb'WLT-DPAPI-v1:[A-Za-z0-9+/=]{20,}',data):
             raise ValueError('Encrypted profile payload refused')

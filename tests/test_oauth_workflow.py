@@ -27,9 +27,6 @@ class FakeDiscord:
     def identity(self,token):
         if self.failure=='identity':raise o.Denied(502,'discord_unavailable')
         return {'id':self.user}
-    def member(self,token):
-        if self.failure=='member':raise o.Denied(403,'discord_rejected')
-        return {'user':{'id':self.user},'pending':self.pending}
     def revoke(self,token):
         self.revoked.append(token)
         if self.failure=='revoke':raise o.Denied(502,'discord_unavailable')
@@ -40,7 +37,7 @@ class WorkflowTests(unittest.TestCase):
         self.path=Path(self.tmp.name)/'synthetic.db';e.init_enrollment_test_db(self.path)
         self.server=ThreadingHTTPServer(('127.0.0.1',0),o.BaseHTTPRequestHandler)
         self.base='http://127.0.0.1:'+str(self.server.server_port)
-        self.config=o.Config('111','SYNTHETIC_SERVER_SECRET','456',self.base,self.base+'/oauth/callback',True,allowed_discord_user_ids='123')
+        self.config=o.Config('111','SYNTHETIC_SERVER_SECRET',o.AUTHORIZED_GUILD_ID,self.base,self.base+'/oauth/callback',True,bot_token='SYNTHETIC_BOT_TOKEN')
         self.provider=FakeDiscord();self.membership=Mock();self.membership.check.return_value=True
         self.service=o.Service(self.path,self.config,self.provider,membership=self.membership)
         self.server.RequestHandlerClass=o.create_handler(self.service)
@@ -77,11 +74,9 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(status,200)
         return True
     def select_pilot(self,user_id):
-        # Explicitly start a separate synthetic single-user policy for ownership
-        # regression tests. Production exposes no policy-changing HTTP operation.
-        self.config=replace(self.config,allowed_discord_user_ids=user_id)
-        self.service=o.Service(self.path,self.config,self.provider,membership=self.membership)
-        self.server.RequestHandlerClass=o.create_handler(self.service)
+        # Select a separate synthetic Discord identity; guild membership remains
+        # the only account-level authorization policy.
+        self.provider.user=user_id
     def login(self,user='123'):
         self.provider.user=user
         self.client.login(self.browser,interval=0)
@@ -180,7 +175,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), database_before)
 
     def test_visibility_status_http_rejects_missing_invalid_auth_and_bad_params_without_writes(self):
-        session = self.login()
+        session=self.login()
         self.client.enroll(self.lua(), 'Druid', 'Realm')
         before = self.snapshot()
         database_before = self.path.read_bytes()
@@ -213,16 +208,19 @@ class WorkflowTests(unittest.TestCase):
 
         other = o.Service(
             self.path,
-            replace(self.config, allowed_discord_user_ids='999'),
+            self.config,
             self.provider,
             membership=self.membership
         )
 
+        other_session=secrets.token_urlsafe(32)
+        other.sessions[o.digest(other_session)]={'principal':e.Principal(999,int(o.AUTHORIZED_GUILD_ID)),
+            'expires':time.monotonic()+60,'generation':0}
         with self.assertRaises(o.Denied):
             other.post(
                 '/visibility/status',
                 {'name': 'Druid', 'realm': 'Realm'},
-                session
+                other_session
             )
 
         self.assertEqual(self.snapshot(), before)
@@ -274,10 +272,13 @@ class WorkflowTests(unittest.TestCase):
         self.client.visibility('Druid','Realm',False)
         with e.database(self.path) as con:
             self.assertEqual(con.execute('SELECT is_public FROM characters').fetchone()[0],0)
-        other=o.Service(self.path,replace(self.config,allowed_discord_user_ids='999'),
+        other=o.Service(self.path,self.config,
             self.provider,membership=self.membership)
+        other_session=secrets.token_urlsafe(32)
+        other.sessions[o.digest(other_session)]={'principal':e.Principal(999,int(o.AUTHORIZED_GUILD_ID)),
+            'expires':time.monotonic()+60,'generation':0}
         with self.assertRaises(o.Denied):
-            other.post('/visibility',{'name':'Druid','realm':'Realm','visible':True},self.client.session()['token'])
+            other.post('/visibility',{'name':'Druid','realm':'Realm','visible':True},other_session)
 
     def test_bad_state_cookie_issuer_and_callback_replay(self):
         data,handoff=self.begin()
@@ -306,7 +307,7 @@ class WorkflowTests(unittest.TestCase):
             except o.Denied as exc:return exc.status
         with ThreadPoolExecutor(max_workers=2) as pool:self.assertEqual(sorted(pool.map(claim,range(2))),[200,403])
     def test_provider_authentication_failures_no_session_or_character(self):
-        for failure in ('exchange','identity','member','revoke'):
+        for failure in ('exchange','identity','revoke'):
             with self.subTest(failure=failure):
                 self.provider.failure=failure
                 data,handoff=self.begin()
@@ -316,12 +317,14 @@ class WorkflowTests(unittest.TestCase):
                 with self.assertRaises(o.Denied):self.service.handoff(handoff)
         self.assertEqual(self.service.sessions,{})
         self.assertEqual(self.snapshot()['characters'],[])
-    def test_nonmember_pending_and_identity_substitution_denied(self):
-        for result in ({'user':{'id':'999'},'pending':False},{'user':{'id':'123'},'pending':True},{}):
+    def test_nonmember_or_unavailable_membership_denied_during_oauth(self):
+        for result in (False,o.MembershipUnavailable(5)):
+            self.membership.check.reset_mock();self.membership.check.side_effect=None
+            if isinstance(result,Exception):self.membership.check.side_effect=result
+            else:self.membership.check.return_value=result
             data,_=self.begin();url,name,cookie=self.service.browser(data['login_id'])
             q=parse_qs(urlsplit(url).query);self.provider.expected_challenge=q['code_challenge'][0]
-            with patch.object(self.provider,'member',return_value=result):
-                with self.assertRaises(o.Denied):self.service.callback({'state':q['state'][0],'code':'synthetic-code'},{name:cookie})
+            with self.assertRaises(o.Denied):self.service.callback({'state':q['state'][0],'code':'synthetic-code'},{name:cookie})
     def test_login_expiry_session_expiry_and_logout(self):
         data,handoff=self.begin()
         with self.service.lock:self.service.logins[data['login_id']]['expires']=0
@@ -434,12 +437,14 @@ class WorkflowTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:list(pool.map(update,(21,20)))
         with e.database(self.path) as con:self.assertEqual(con.execute('SELECT level FROM characters').fetchone()[0],21)
 
-    def test_optional_pending_field_with_verified_member_is_supported(self):
-        with patch.object(self.provider,'member',return_value={'user':{'id':'123'}}):self.login()
+    def test_membership_uses_server_checker_not_oauth_guild_scope(self):
+        self.assertEqual(o.SCOPES,'identify')
+        self.login()
+        self.membership.check.assert_any_call('123')
     def test_malformed_provider_shapes_missing_scope_and_denial_fail_closed(self):
         variants=(('exchange',[]),('exchange',{'access_token':'synthetic','token_type':42,'scope':o.SCOPES}),
-            ('exchange',{'access_token':'synthetic','token_type':'Bearer','scope':'identify'}),
-            ('identity',None),('identity',{'id':'not-an-id'}),('member',{'user':None}))
+            ('exchange',{'access_token':'synthetic','token_type':'Bearer','scope':'email'}),
+            ('identity',None),('identity',{'id':'not-an-id'}))
         for method,result in variants:
             with self.subTest(method=method,result=result):
                 data,handoff=self.begin();url,name,cookie=self.service.browser(data['login_id'])
@@ -480,8 +485,8 @@ class WorkflowTests(unittest.TestCase):
 
 class ProviderTransportTests(unittest.TestCase):
     def setUp(self):
-        self.config=o.Config('111','SYNTHETIC_SERVER_SECRET','456',
-            'http://127.0.0.1:12345','http://127.0.0.1:12345/oauth/callback',True,allowed_discord_user_ids='123')
+        self.config=o.Config('111','SYNTHETIC_SERVER_SECRET',o.AUTHORIZED_GUILD_ID,
+            'http://127.0.0.1:12345','http://127.0.0.1:12345/oauth/callback',True)
         self.provider=o.DiscordProvider(self.config)
         self.response=Mock()
         self.response.__enter__=Mock(return_value=self.response)
@@ -500,13 +505,12 @@ class ProviderTransportTests(unittest.TestCase):
         self.assertEqual(data['redirect_uri'],[self.config.redirect_uri])
         self.assertEqual(data['client_secret'],[self.config.client_secret])
         self.assertNotIn(self.config.client_secret,request.full_url)
-    def test_identity_membership_endpoints_and_bearer(self):
+    def test_identity_endpoint_and_bearer(self):
         self.provider.identity('SYNTHETIC_TOKEN')
         req=self.provider.opener.open.call_args.args[0]
         self.assertEqual(req.full_url,o.API+'/users/@me')
         self.assertEqual(req.get_header('Authorization'),'Bearer SYNTHETIC_TOKEN')
-        self.provider.member('SYNTHETIC_TOKEN')
-        self.assertEqual(self.provider.opener.open.call_args.args[0].full_url,o.API+'/users/@me/guilds/456/member')
+        self.assertEqual(o.SCOPES,'identify')
     def test_http_error_closed_no_redirect_following(self):
         import io
         stream=io.BytesIO(b'{}')

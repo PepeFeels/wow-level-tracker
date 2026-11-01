@@ -1,5 +1,138 @@
 # Product decisions
 
+## 2026-11-01 — OAuth staging v2 Ubuntu completion gate
+
+- Do not write v2 `receiver.env` until the existing Client ID and Guild ID have
+  been compared by an authorized identity and a private HTTPS endpoint actually
+  targets loopback 18871. The current endpoints on 443, 8443 and 10000 belong to
+  Home Assistant or existing integrations and remain unchanged.
+- Reusing the Discord application does not authorize copying the OAuth client
+  secret or membership bot token. Provisioning either credential requires
+  separate approval and a non-logging privileged path.
+- Keep the v2 unit disabled and inactive. Runtime/package hashes and static
+  imports pass, but privileged database/schema and protected-config checks are
+  **BLOCKED — MANUAL VERIFICATION REQUIRED**. See the Ubuntu completion audit.
+
+## 2026-11-01 — OAuth staging v2 isolation
+
+- Do not reuse the unverified 18870 staging database. V2 is fixed to loopback
+  port 18871, a new `-v2` user/unit/config/source tree and a new-only
+  `/var/lib/wlt-oauth-staging-v2/staging.db` initializer.
+- Hide both existing staging and pilot source/state paths with systemd
+  `InaccessiblePaths`; combine `ProtectSystem=strict` with a single v2
+  `ReadWritePaths`. Preserve all v2 state during rollback.
+- Keep credentials outside the archive and environment. Require ZIP and member
+  hash verification plus absent-resource/path checks before any host mutation.
+- No Tailscale route or public exposure is part of this package. Transfer,
+  account/path creation, credential provisioning, unit installation/start and
+  rollback mutations all require later explicit operator approval.
+
+## 2026-11-01 — isolated Level Tracker staging boundary
+
+- Use a new loopback listener on `127.0.0.1:18870`, dedicated user and source,
+  and only `/var/lib/wlt-oauth-staging/staging.db`; never copy, migrate, query or
+  write `pilot.db` or any backup as part of staging.
+- Keep `ProtectSystem=strict`, allow writes only below the staging state
+  directory, and make `/var/lib/wlt-level-tracker` inaccessible to the staging
+  process. Refuse existing DB paths and any symlinked or unexpected destination.
+- Package only the explicit receiver dependency closure, nonsecret config,
+  staging unit and instructions. Credentials remain external systemd credential
+  files. Keep staging undeployed until the owner separately approves Ubuntu work.
+- The repository's authoritative legacy product version remains `0.2.0`; an
+  offline staging archive is not a v1.1.0 release or installer acceptance.
+
+## 2026-11-01 — Discord guild membership authorization
+
+- Replace the development receiver's one-user policy with membership in Discord
+  guild `1549012880215638086`. The receiver pins this Guild ID, requests only OAuth
+  `identify`, and checks each identified user through Discord's member endpoint
+  using the server-only bot credential. No user-ID allowlist or positive cache is
+  part of the new policy; API uncertainty denies access.
+- Keep character ownership and per-character bearer checks. Recheck guild
+  membership for OAuth handoff and authenticated data/capability operations.
+  Local logout and owner-scoped credential revocation validate the session locally
+  and remain available during Discord outages because they only remove access.
+- Do not trust forwarded client-IP headers for rate limits behind a proxy. Use
+  bounded pre-auth budgets and digests of verified login/session/character tokens;
+  evaluate trusted edge abuse controls before any public exposure.
+- Keep the existing client origin and `/oauth/callback` contract. Do not change
+  live server credentials, Discord registration, Tailscale Serve/Funnel, or deploy
+  this development implementation without separate approval.
+- Evidence and test limitations: `docs/audit/DISCORD-GUILD-MEMBERSHIP-AUTHORIZATION-2026-11-01.md`.
+
+## 2026-11-01 — beta addon persistence gate
+
+- Keep `Interface: 16001` unchanged: it matches reports for WoW Forever beta
+  1.60.1, but actual addon/API compatibility is unverified.
+- Limit first addon use to a disposable game profile with synthetic data. Beta
+  reports describe SavedVariables not reloading after restart; do not rely on
+  addon persistence for real character data until verified in the target game.
+- The Windows client may be evaluated as a private beta, but the addon is not
+  cleared for real-data use. Preserve the app's read-only SavedVariables path
+  and explicit, product-only addon installation.
+
+## 2026-11-01 — v1.1.0 limited private distribution
+
+- Distribution scope is a limited group of known recipients connected through
+  Tailscale. The existing private receiver address is intentional and is not a
+  secret; preserve the working endpoint/configuration. Keep authentication and
+  server authorization enabled and do not expose the receiver publicly.
+- A local review bundle is prepared, but no publication is authorized. It is
+  unsigned, and the addon `Interface` value and live game compatibility remain
+  unverified. See the final preparation audit for exact hashes and open gates.
+
+## 2026-11-01 — Qt acceptance remains before first install
+
+- Retain `WLTTest` only for read-only v0.2.0 evidence; its Administrators
+  membership does not satisfy native acceptance.
+- Use guest account `WLTInstallerTest` for both clean Qt scenarios and a
+  separately snapshotted, synthetic owned-v0.2.0 upgrade base. Never copy the
+  existing WLTTest profile or credentials.
+- A verified offline ISO is prepared but unattached. Disable the unexpectedly
+  bidirectional text clipboard before attaching it. Guest Phase A collection,
+  account creation, ISO attachment and process exit require later authorization.
+- Count a stable PyInstaller onefile bootloader plus its one application child
+  as one logical instance. Tk and Qt application children must never overlap.
+  See `docs/audit/QT-1.1.0-VM-READINESS-2026-11-01.md`.
+
+## 2026-11-01 — Qt VM preflight stop
+
+- After this initial preflight, the owner approved backup and isolation.
+  A 15-file D: backup was SHA-256 verified; only `WLT-Windows11-Test` was
+  isolated and started. It reached the `WLTTest` sign-in screen. No verified
+  guest credential exists in this session, so guest data and standard-account
+  checks stopped before any installation. See
+  `docs/audit/QT-1.1.0-VM-ISOLATION-2026-11-01.md`.
+- Reverified both Qt 1.1.0 candidate hashes and the installer payload/provenance.
+- `WLT-Windows11-Test` exists and is off. Its active NAT and host integration
+  settings fail the acceptance plan's isolation gate. Existing snapshots are
+  listed, but restore and independent backup are unverified.
+- No guest account, profile or token inventory is possible while the VM is off.
+  Do not start installation until isolation, a disposable standard guest account
+  and synthetic-only data have been verified. No VM setting was changed during
+  the initial preflight; the later authorized isolation is recorded above.
+- A read-only guest preflight script and I01–I16 matrix were prepared in
+  `docs/audit/QT-1.1.0-VM-PREFLIGHT-2026-11-01.md`.
+
+## 2026-11-01 — Separate Qt 1.1.0 installer line
+
+- Keep the Tk/0.2.0 release version, installer builder and Inno Setup source
+  unchanged. Qt uses its own 1.1.0 version, installation identity and process/
+  installer mutexes. Qt and Tk share one Run value to prevent both clients from
+  starting after a verified Tk-to-Qt startup migration. Migrate only an exact
+  command with the owned Tk marker; preserve foreign values and restore the old
+  Tk command on Qt uninstall only when the Qt command is still present and the
+  old installation is still verified. Installer behavior remains unverified
+  until native Inno/VM tests run.
+- Package only the provenance-verified Qt EXE, the two allowlisted
+  GuildLevelTracker addon files and non-secret product metadata. Do not write to
+  a WoW folder during installation or migrate SavedVariables.
+- Read legacy Tk GUI preferences without modifying the old profile. Do not
+  import account credentials; explain that the user must sign in again.
+- Qt installer compilation/VM acceptance, legacy autostart transition behavior,
+  production OAuth/game verification and code signing remain open. Do not call
+  this candidate production ready.
+
 ## 2026-10-31 — Staging upload diagnostics
 
 - Preserve the one-shot first POST and `pending` state until manual channel
@@ -218,7 +351,7 @@
 ## Supplied Windows VM tunnel — SSH preflight blocked
 
 - User supplied an existing approved SSH route to WLTTest@127.0.0.1:2223 using
-  /home/codex-dev/.ssh/wlt_windows_vm and reported desktop-olccu1s\wlttest.
+  an existing dedicated VM key and reported the WLTTest guest identity.
   GitHub publication remains unauthorized.
 - Read-only whoami attempt failed locally with exit 255: SSH rejected permissions
   on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf. No VM identity or build was
@@ -336,3 +469,20 @@
 - Same-version reinstall tests repair only. Genuine forward upgrade and Build 7
   migration stay blocked until separate verified candidates and an isolated plan
   exist. Never change a manifest/version or real fallback to simulate success.
+
+
+## 2026-11-01 ? Qt v1.1.0 local candidate and autostart transition
+
+- The Qt build and installer remain isolated from the Tk/0.2.0 installer chain.
+  Qt uses the shared Run slot to avoid duplicate launches and only migrates a
+  verified owned Tk command whose executable matches its SHA256SUMS. Unknown,
+  modified or redirected entries and the known separate Build 7 Run value are
+  refused; Inno task visibility follows the same eligibility predicate. Native
+  registry/rollback behavior remains untested.
+- Final candidate `qt-dev-20261101-010350-build7guard` passed 168 source tests
+  and five frozen command tests. The final Inno installer compiled cleanly;
+  full suite passed 454 with 13 skips. Hashes and evidence are in
+  `docs/audit/PHASE-1.1-QT-INTEGRATION.md`.
+- Do not call this PROD-ready: native installer upgrade/rollback/uninstall, actual
+  Windows DPI/manual UX, target WoW Forever Lua compatibility, real staging OAuth,
+  approved Authenticode signing and release distribution remain acceptance gates.

@@ -1,0 +1,40 @@
+# REVIEWED TEMPLATE ONLY. Do not install, start or enable without explicit approval.
+[Unit]
+Description=WoW Forever Level Tracker isolated OAuth staging-v2 receiver
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wlt-oauth-staging-v2
+Group=wlt-oauth-staging-v2
+WorkingDirectory=/opt/wlt-oauth-staging-v2
+StateDirectory=wlt-oauth-staging-v2
+StateDirectoryMode=0700
+EnvironmentFile=/etc/wlt-oauth-staging-v2/receiver.env
+LoadCredential=oauth-client-secret:/etc/wlt-oauth-staging-v2/credentials/oauth-client-secret
+LoadCredential=membership-bot-token:/etc/wlt-oauth-staging-v2/credentials/membership-bot-token
+ExecStart=/opt/wlt-oauth-staging-v2/.venv/bin/python -B -m receiver.oauth_receiver --db /var/lib/wlt-oauth-staging-v2/staging.db --port 18871
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+InaccessiblePaths=-/opt/wlt-oauth-staging -/var/lib/wlt-oauth-staging -/opt/wlt-level-tracker -/var/lib/wlt-level-tracker
+ReadOnlyPaths=/opt/wlt-oauth-staging-v2
+ReadWritePaths=/var/lib/wlt-oauth-staging-v2
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

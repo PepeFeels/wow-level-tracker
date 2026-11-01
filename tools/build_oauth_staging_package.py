@@ -73,10 +73,12 @@ def verify_templates(files):
     expected = (
         'LoadCredential=oauth-client-secret:/etc/wlt-oauth-staging/credentials/oauth-client-secret',
         'LoadCredential=membership-bot-token:/etc/wlt-oauth-staging/credentials/membership-bot-token',
-        '--db /var/lib/wlt-oauth-staging/staging.db --port 18869',
+        '--db /var/lib/wlt-oauth-staging/staging.db --port 18870',
         'User=wlt-oauth-staging',
         'WorkingDirectory=/opt/wlt-oauth-staging',
+        'ProtectSystem=strict',
         'ReadWritePaths=/var/lib/wlt-oauth-staging',
+        'InaccessiblePaths=/var/lib/wlt-level-tracker',
     )
     if any(value not in unit for value in expected) or unit.count('LoadCredential=') != 2:
         raise ValueError('Service isolation or credential delivery changed')
@@ -125,9 +127,9 @@ def smoke_zip(path):
             'import receiver.oauth_receiver as o; import receiver.enrollment as e; '
             'import receiver.isolated_receiver, receiver.membership, tools.init_pilot_db; '
             'p=Path("synthetic.db"); e.init_enrollment_test_db(p); '
-            'c=o.Config("111","SYNTHETIC_ONLY","222",'
-            '"http://127.0.0.1:18869","http://127.0.0.1:18869/oauth/callback",'
-            'True,"SYNTHETIC_ONLY",allowed_discord_user_ids="333"); '
+            'c=o.Config("111","SYNTHETIC_ONLY","1549012880215638086",'
+            '"http://127.0.0.1:18870","http://127.0.0.1:18870/oauth/callback",'
+            'True,"SYNTHETIC_ONLY"); '
             'o.Service(p,c); print("offline packaged smoke OK")'
         )
         subprocess.run([sys.executable, '-B', '-c', code], cwd=destination,

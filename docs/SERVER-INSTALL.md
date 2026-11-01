@@ -15,7 +15,7 @@ Use a new test application separate from existing bots/apps. Register exactly:
 
 `https://<approved-tailnet-device>:8443/oauth/callback`
 
-The user OAuth flow requests only `identify guilds.members.read`. Keep the application client secret on the Linux receiver. The receiver bot credential is used only to check one guild member at a time; add that dedicated bot to the target guild with no moderation/channel permissions. Do not enable member-listing intents unless a separately reviewed implementation needs that endpoint.
+The user OAuth flow requests only `identify`. Keep the application client secret on the receiver. Its separate bot credential verifies individual guild membership server-side; add that dedicated bot to guild `1549012880215638086` with no moderation/channel permissions. Do not enable member-listing intents unless separately required.
 
 Guild level output uses a dedicated Discord webhook, not an existing bot. Create it only in the approved overview channel. The person creating a webhook needs Discord's Manage Webhooks permission, but the webhook itself cannot manage the server. The webhook URL is a secret.
 
@@ -33,15 +33,19 @@ Guild level output uses a dedicated Discord webhook, not an existing bot. Create
 
    ```text
    WLT_DISCORD_CLIENT_ID=<test application ID>
-   WLT_DISCORD_CLIENT_SECRET=<secret>
    WLT_DISCORD_GUILD_ID=1549012880215638086
    WLT_RECEIVER_ORIGIN=https://<approved-tailnet-device>:8443
    WLT_DISCORD_REDIRECT_URI=https://<approved-tailnet-device>:8443/oauth/callback
-   WLT_DISCORD_BOT_TOKEN=<server-only bot token>
-   WLT_ALLOWED_DISCORD_USER_IDS=<one explicit numeric Discord user ID>
    ```
 
-   Exactly one canonical numeric Discord user ID is allowed for this pilot; wildcard, multiple IDs and disable modes are rejected. Keep the client secret and bot token out of Git, Windows, SavedVariables, logs and packages. The guild ID, origin, redirect and user IDs are configuration, not credentials.
+   Store the OAuth client secret and bot token separately in root-owned mode-`0600` files:
+   `/etc/wlt-level-tracker/credentials/oauth-client-secret` and
+   `/etc/wlt-level-tracker/credentials/membership-bot-token`. The unit's
+   `LoadCredential=` entries expose them through systemd's private
+   `CREDENTIALS_DIRECTORY`; never place either secret in `receiver.env`, Git,
+   Windows, SavedVariables, logs or packages. Authorization is based on live
+   server-side membership in guild `1549012880215638086`; no user-ID allowlist is
+   used. The Guild ID, origin and redirect are configuration, not credentials.
 4. Install the dedicated unit from `deploy/pilot/wlt-oauth-receiver.service` only after reviewing its paths and account. Enable/start only `wlt-oauth-receiver.service`; no existing service is involved.
 5. After verifying current Serve state and tailnet ACL, configure one approved HTTPS Serve route on port 8443 targeting `http://127.0.0.1:18868`. Verify the exact Host header and certificate from the Windows tailnet device before OAuth. Do not add firewall/router rules.
 

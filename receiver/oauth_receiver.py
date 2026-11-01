@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import base64, hashlib, json, os, re, secrets, sqlite3, threading, time
 from http.cookies import SimpleCookie, CookieError
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit, parse_qs
 import urllib.request, urllib.error
@@ -14,11 +14,36 @@ from receiver import enrollment as e
 from receiver.isolated_receiver import digest, _text
 from receiver.membership import DiscordMembership, MembershipUnavailable, RESULT_MAX_AGE
 
-SCOPES = 'identify guilds.members.read'
+AUTHORIZED_GUILD_ID = '1549012880215638086'
+SCOPES = 'identify'
 AUTHORIZE = 'https://discord.com/api/oauth2/authorize'
 TOKEN = 'https://discord.com/api/oauth2/token'
 REVOKE = 'https://discord.com/api/oauth2/token/revoke'
 API = 'https://discord.com/api/v10'
+MAX_HTTP_WORKERS = 32
+
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """Bound open-request threads so anonymous slow clients cannot grow them forever."""
+    request_queue_size=32
+    def __init__(self,*args,max_workers=MAX_HTTP_WORKERS,**kwargs):
+        if type(max_workers) is not int or not 1<=max_workers<=MAX_HTTP_WORKERS:
+            raise ValueError('Invalid HTTP worker bound')
+        self.worker_slots=threading.BoundedSemaphore(max_workers)
+        super().__init__(*args,**kwargs)
+    def process_request(self,request,client_address):
+        if not self.worker_slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request,client_address)
+        except BaseException:
+            self.worker_slots.release()
+            raise
+    def process_request_thread(self,request,client_address):
+        try:
+            super().process_request_thread(request,client_address)
+        finally:
+            self.worker_slots.release()
 
 def systemd_credential(name):
     """Read one named secret from systemd's private credential directory."""
@@ -45,23 +70,6 @@ def proof(value):
 def secret_text(value):
     return isinstance(value,str) and re.fullmatch(r'[A-Za-z0-9_-]{43,128}',value) is not None
 
-def parse_allowed_discord_user_ids(value):
-    """Require a finite explicit allowlist; wildcards and disabled modes are forbidden."""
-    if not isinstance(value,str):
-        raise ValueError('An explicit Discord user allowlist is required')
-    raw=value.strip().split(',')
-    if len(raw)!=1:
-        raise ValueError('Exactly one Discord pilot user ID is required')
-    ids=[]
-    for item in raw:
-        user_id=item.strip()
-        if not re.fullmatch(r'[1-9][0-9]{0,19}',user_id) or int(user_id)>2**64-1:
-            raise ValueError('Discord user allowlist contains an invalid ID')
-        if user_id in ids:
-            raise ValueError('Discord user allowlist contains a duplicate ID')
-        ids.append(user_id)
-    return frozenset(ids)
-
 def origin(value, local=False):
     p = urlsplit(value)
     if p.username or p.password or p.fragment or p.query or not p.hostname or p.scheme not in ('https','http'):
@@ -80,16 +88,14 @@ class Config:
     redirect_uri: str
     allow_loopback_tests: bool = False
     bot_token: str | None = field(default=None,repr=False)
-    allowed_discord_user_ids: str | None = field(default=None,repr=False)
     def __post_init__(self):
-        object.__setattr__(self,'allowed_discord_user_ids',parse_allowed_discord_user_ids(self.allowed_discord_user_ids))
         a,b=origin(self.base_url,self.allow_loopback_tests),origin(self.redirect_uri,self.allow_loopback_tests)
         if (a.path not in ('','/') or self.base_url.endswith('/') or
             (a.scheme,a.netloc)!=(b.scheme,b.netloc) or b.path!='/oauth/callback'):
             raise ValueError('Register exactly receiver origin + /oauth/callback')
         if not (isinstance(self.client_id,str) and isinstance(self.guild_id,str) and
                 re.fullmatch(r'[1-9][0-9]{0,19}',self.client_id) and
-                re.fullmatch(r'[1-9][0-9]{0,19}',self.guild_id) and
+                self.guild_id==AUTHORIZED_GUILD_ID and
                 isinstance(self.client_secret,str) and self.client_secret):
             raise ValueError('Explicit application, guild and server secret required')
 
@@ -129,8 +135,6 @@ class DiscordProvider:
             'code':code,'redirect_uri':self.config.redirect_uri,'code_verifier':verifier})
     def identity(self,token):
         return self.request(API+'/users/@me',token=token)
-    def member(self,token):
-        return self.request(API+'/users/@me/guilds/'+self.config.guild_id+'/member',token=token)
     def revoke(self,token):
         self.request(REVOKE,form={'client_id':self.config.client_id,
             'client_secret':self.config.client_secret,'token':token})
@@ -142,7 +146,6 @@ class Service:
     """
     def __init__(self,path,config,provider=None,clock=time.monotonic,membership=None):
         self.path,self.config,self.clock=path,config,clock
-        self._allowed_user_ids=config.allowed_discord_user_ids
         self.provider=provider or DiscordProvider(config)
         self.lock=threading.RLock()
         self.logins,self.sessions,self.rates={},{},{}
@@ -152,16 +155,10 @@ class Service:
         self.departure_serial=0
         with e.database(path) as con:
             e.validate_schema(con)
-    def require_allowed(self,user_id):
-        # Always use receiver-verified identity/registered owner, never request claims.
-        if not isinstance(user_id,str) or user_id not in self._allowed_user_ids:
-            raise Denied(403,'unauthorized')
-
     def require_principal(self,principal):
         if (not isinstance(principal,e.Principal) or type(principal.discord_user_id) is not int or
                 type(principal.guild_id) is not int or principal.guild_id!=int(self.config.guild_id)):
             raise Denied(403,'unauthorized')
-        self.require_allowed(str(principal.discord_user_id))
 
     def purge(self):
         now=self.clock()
@@ -186,6 +183,7 @@ class Service:
         poll,challenge=data.get('poll_secret'),data.get('handoff_challenge')
         if not secret_text(poll) or not secret_text(challenge):
             raise Denied(400,'invalid_request')
+        self.limit('oauth-start',20)
         with self.lock:
             self.purge()
             if len(self.logins)>=1024:
@@ -200,6 +198,7 @@ class Service:
             item=self.logins.get(login)
             if item is None or item['status']!='new':
                 raise Denied()
+            self.limit('browser:'+digest(login),2)
             cookie,state,verifier=(secrets.token_urlsafe(32) for _ in range(3))
             item.update(status='browser',cookie_hash=digest(cookie),state_hash=digest(state),verifier=verifier)
             url=AUTHORIZE+'?'+urlencode({'client_id':self.config.client_id,
@@ -220,6 +219,7 @@ class Service:
             cookie=cookies.get('wlt_'+login,'')
             if item['status']!='browser' or not secret_text(cookie) or not secrets.compare_digest(item['cookie_hash'],digest(cookie)):
                 raise Denied()
+            self.limit('callback:'+digest(login),2)
             item['status']='verifying'  # Atomic callback claim; handoff remains pending.
             verifier=item.pop('verifier')
             if query.get('iss','https://discord.com')!='https://discord.com' or query.get('error') or not _text(code,2048):
@@ -241,11 +241,8 @@ class Service:
             uid=user.get('id')
             if not isinstance(uid,str) or not re.fullmatch(r'[1-9][0-9]{0,19}',uid) or user.get('bot'):
                 raise Denied(403,'login_failed')
-            self.require_allowed(uid)
-            member=self.provider.member(access)
-            if (not isinstance(member,dict) or not isinstance(member.get('user'),dict) or
-                    member['user'].get('id')!=uid or member.get('pending',False) is not False):
-                raise Denied(403,'guild_membership_required')
+            with self.member_guard(uid):
+                pass
             principal=e.Principal(int(uid),int(self.config.guild_id))
         except BaseException:
             with self.lock:
@@ -280,21 +277,30 @@ class Service:
             if (item is None or not secrets.compare_digest(item['poll_hash'],digest(poll)) or
                     not secrets.compare_digest(item['challenge'],proof(verifier))):
                 raise Denied()
+            self.limit('handoff:'+digest(login)+':'+digest(poll),75)
             if item['status'] in ('new','browser','verifying'):
                 return 202,{'status':'pending'}
             if item['status']!='ready':
                 raise Denied(403,'login_failed_or_used')
-            self.require_principal(item['principal'])
+            principal=item['principal']
+        self.require_principal(principal)
+        with self.member_guard(str(principal.discord_user_id)):
+            pass
+        with self.lock:
+            item=self.logins.get(login)
+            if item is None or item['status']!='ready' or item.get('principal')!=principal:
+                raise Denied(403,'login_failed_or_used')
             if len(self.sessions)>=1024:
                 raise Denied(429,'rate_limited')
             if self.departures.get(str(item['principal'].discord_user_id),(0,0))[0]>item['generation']:
                 raise Denied(403,'new_authentication_required')
             token=secrets.token_urlsafe(32)
-            self.sessions[digest(token)]={'principal':item['principal'],'expires':self.clock()+86400,'generation':item['generation']}
+            self.sessions[digest(token)]={'principal':principal,'expires':self.clock()+86400,'generation':item['generation']}
             item['status']='consumed'
             return 200,{'status':'authenticated','session_token':token,
-                'discord_user_id':str(item['principal'].discord_user_id),'login_id':login,'expires_in':86400}
-    def principal(self,token):
+                'discord_user_id':str(principal.discord_user_id),'login_id':login,'expires_in':86400}
+    def local_principal(self,token):
+        """Validate an issued session locally for access-reducing actions only."""
         if not secret_text(token):
             raise Denied(401)
         with self.lock:
@@ -303,7 +309,16 @@ class Service:
             if not item or self.departures.get(str(item['principal'].discord_user_id),(0,0))[0]>item['generation']:
                 raise Denied(401)
             self.require_principal(item['principal'])
-            return item['principal']
+            principal=item['principal']
+        self.limit('session:'+digest(token),240)
+        return principal
+
+    def principal(self,token):
+        principal=self.local_principal(token)
+        # Recheck every authenticated session operation. No client identity header
+        # or positive membership cache can preserve access after guild departure.
+        with self.member_guard(str(principal.discord_user_id)):
+            return principal
     def confirmed_departure(self,owner):
         # Called with the owner stripe held. Persist hiding/revocation in one
         # transaction, then invalidate transient auth. Never change registration,
@@ -340,7 +355,6 @@ class Service:
 
     @contextmanager
     def member_guard(self,owner):
-        self.require_allowed(owner)
         lock=self.owner_locks[int(digest(owner)[:8],16)%len(self.owner_locks)]
         if not lock.acquire(timeout=5):
             raise Denied(503,'membership_busy',5)
@@ -380,14 +394,12 @@ class Service:
         return 200,{'status':'visibility_status','visible':bool(row['is_public'])}
 
     def visibility(self,data,token):
-        principal=self.principal(token)
+        principal=self.local_principal(token)
         name,realm,visible=(data.get(k) for k in ('name','realm','visible'))
         if not _text(name) or not _text(realm) or type(visible) is not bool:
             raise Denied(400,'invalid_request')
-        if not visible:
-            return self._set_visibility(name,realm,principal,False,None)
         with self.member_guard(str(principal.discord_user_id)) as checked:
-            return self._set_visibility(name,realm,principal,True,checked)
+            return self._set_visibility(name,realm,principal,visible,checked)
 
     def visibility_status(self,data,token):
         """Read visibility only for an active character owned by this session."""
@@ -448,29 +460,34 @@ class Service:
                     'WHERE t.token_hash=? AND t.revoked_at IS NULL AND c.name=? AND c.realm=?',
                     (digest(token),name,realm)).fetchone()
             if row is None:raise Denied(401)
-            self.require_allowed(row['original_owner'])
+            self.limit('character:'+digest(token),120)
             if row['original_owner']!=row['claimed_by'] or row['unregistered_at'] is not None:
                 raise Denied(403,'not_owned')
             owner=row['original_owner']
-        else:owner=str(self.principal(token).discord_user_id)
-        # Revocation remains available during a Discord outage. Rotation/enrollment
-        # grant new capabilities and therefore always require a fresh member check.
-        if action in ('revoke', 'unregister'):return self._character(data,token,action)
+        else:
+            principal=(self.local_principal(token) if action in ('revoke','rotate')
+                else self.principal(token))
+            owner=str(principal.discord_user_id)
+        # Logout/revocation only remove capabilities. They remain available during
+        # a Discord outage after local session and ownership validation.
+        if action=='revoke':return self._character(data,token,action,owner=owner)
+        if action=='unregister':return self._character(data,token,action,owner=owner)
         with self.member_guard(owner) as checked:
-            if action!='update':self.principal(token)  # Departure may invalidate it while queued.
+            if action!='update':self.local_principal(token)  # Recheck session after the fresh membership lookup.
             return self._character(data,token,action,checked)
 
-    def _character(self,data,token,action,checked=None):
+    def _character(self,data,token,action,checked=None,owner=None):
         name,realm=data.get('name'),data.get('realm')
         if not _text(name) or not _text(realm):
             raise Denied(400,'invalid_request')
-        owner=None
         if action!='update':
-            owner=str(self.principal(token).discord_user_id)
-        elif not secret_text(token):
-            raise Denied(401)
-        elif type(data.get('level')) is not int or not 1<=data['level']<=60 or not _text(data.get('class')):
-            raise Denied(400,'invalid_request')
+            if owner is None:
+                principal=self.local_principal(token) if action=='rotate' else self.principal(token)
+                owner=str(principal.discord_user_id)
+        else:
+            if not secret_text(token):raise Denied(401)
+            if type(data.get('level')) is not int or not 1<=data['level']<=60 or not _text(data.get('class')):
+                raise Denied(400,'invalid_request')
         with e.database(self.path) as con:
             con.execute('BEGIN IMMEDIATE')
             e.validate_schema(con)
@@ -482,8 +499,6 @@ class Service:
                     raise Denied(403,'wrong_character')
             row=con.execute('SELECT c.*,r.original_owner,r.unregistered_at FROM characters c '
                 'LEFT JOIN character_registrations r ON r.character_id=c.character_id WHERE c.name=? AND c.realm=?',(name,realm)).fetchone()
-            if row is not None:
-                self.require_allowed(row['original_owner'])
             if (action == 'unregister' and row is not None and
                     row['original_owner'] == owner and row['claimed_by'] == owner and
                     row['unregistered_at'] is not None):
@@ -530,24 +545,24 @@ class Service:
         if route=='/visibility/status':
             return self.visibility_status(data,token)
         if route=='/oauth/logout':
-            self.principal(token)
+            self.local_principal(token)
             with self.lock:
                 self.sessions.pop(digest(token),None)
             return 200,{'status':'logged_out'}
         if route == '/registrations/unregister':
             return self.character(data, token, 'unregister')
         if route=='/enroll':
-            principal=self.principal(token)
+            principal=self.local_principal(token)
             self.limit('enroll:'+digest(token),20)
             if not _text(data.get('name')) or not _text(data.get('realm')):
                 raise Denied(400,'invalid_request')
             with self.member_guard(str(principal.discord_user_id)) as checked:
-                self.principal(token)
+                self.local_principal(token)
                 code=e.issue_authorization(self.path,principal=principal,name=data['name'],realm=data['realm'],session_reference=digest(token))
                 self.fresh(checked)
                 return e.redeem(self.path,{'name':data['name'],'realm':data['realm'],
                     'code':code,'session_reference':digest(token),'purpose':'enroll'},
-                    authorize=lambda:(self.principal(token),self.fresh(checked)))
+                    authorize=lambda:(self.local_principal(token),self.fresh(checked)))
         if route in ('/character','/credentials/rotate','/credentials/revoke'):
             return self.character(data,token,{'/character':'update','/credentials/rotate':'rotate','/credentials/revoke':'revoke'}[route])
         raise Denied(404,'not_found')
@@ -574,7 +589,6 @@ def create_handler(service):
                     raise Denied(400,'invalid_host')
                 if self.headers.get('Origin') not in (None,service.config.base_url):
                     raise Denied(403,'invalid_origin')
-                service.limit('ip:'+self.client_address[0],120)
                 if method=='POST':
                     if self.headers.get('Content-Type')!='application/json' or self.headers.get('Transfer-Encoding'):
                         raise Denied(400,'invalid_request')
@@ -675,14 +689,14 @@ def main():
     try:
         config=Config(os.environ['WLT_DISCORD_CLIENT_ID'],systemd_credential('oauth-client-secret'),
             os.environ['WLT_DISCORD_GUILD_ID'],os.environ['WLT_RECEIVER_ORIGIN'],
-            os.environ['WLT_DISCORD_REDIRECT_URI'],args.loopback_test,systemd_credential('membership-bot-token'),
-            allowed_discord_user_ids=os.environ.get('WLT_ALLOWED_DISCORD_USER_IDS'))
+            os.environ['WLT_DISCORD_REDIRECT_URI'],args.loopback_test,
+            systemd_credential('membership-bot-token'))
         service=Service(args.db,config)
     except (KeyError,ValueError,sqlite3.Error,OSError):
         raise SystemExit('Invalid explicit development configuration or Phase 1 database') from None
     if args.loopback_test and config.base_url!='http://127.0.0.1:'+str(args.port):
         raise SystemExit('Loopback origin must exactly match the selected listener port')
-    server=ThreadingHTTPServer(('127.0.0.1',args.port),create_handler(service))
+    server=BoundedThreadingHTTPServer(('127.0.0.1',args.port),create_handler(service))
     print('Isolated OAuth receiver started on loopback; no deployment performed.')
     try:server.serve_forever()
     except KeyboardInterrupt:pass

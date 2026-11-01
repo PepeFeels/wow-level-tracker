@@ -19,9 +19,11 @@ QWidget { background: #06131b; color: #e8e4e0; font: 12pt 'Segoe UI'; }
 #installationStateText { font-size: 10pt; color: #aab4c0; }
 #installationStateText[installationState="found"] { color: #62d56a; }
 #installationStateText[installationState="missing"] { color: #e47770; }
+#installationStateText[installationState="unknown"] { color: #d7b983; }
 #installationDot { background: #aab4c0; border-radius: 4px; }
 #installationDot[installationState="found"] { background: #62d56a; }
 #installationDot[installationState="missing"] { background: #e47770; }
+#installationDot[installationState="unknown"] { background: #d7b983; }
 QPushButton { padding: 11px 17px; border: 1px solid #b37720; border-radius: 4px; background: #101f29; color: #f1e9de; }
 QPushButton:hover:enabled { background: #253646; }
 QPushButton:disabled { color: #d7dce4; border-color: #986722; }
@@ -36,6 +38,16 @@ QHeaderView::section { background: #0b202a; color: #e6a947; padding: 10px; borde
 QTableWidget::item { padding-left: 9px; border-bottom: 1px solid #1d313b; }
 QCheckBox { spacing: 10px; font-size: 12pt; }
 #levelValue { min-width: 30px; background: transparent; }
+#settingsScroll, #settingsColumns { border: none; background: transparent; }
+#setupStep { background: #0b1b25; border: 1px solid #4d4637; border-radius: 3px; }
+#setupStepTitle { font-weight: bold; color: #edc994; background: transparent; }
+#setupStatus { color: #aab4c0; background: transparent; }
+#setupStatus[statusKind="verified"] { color: #8bbf78; }
+#setupStatus[statusKind="warning"] { color: #e3a866; }
+#setupStatus[statusKind="unknown"] { color: #d7b983; }
+#setupStatus[statusKind="pending"] { color: #aab4c0; }
+#savedVariablesPath { color: #aab4c0; background: #0c1720; border: 1px solid #4d5961; padding: 8px; }
+#aboutVersion { color: #f2bf64; font-weight: bold; }
 QProgressBar { border: 0; border-radius: 3px; background: #1b2c36; }
 QProgressBar::chunk { background: #51c954; border-radius: 3px; }
 QProgressBar[className="Warrior"]::chunk { background: #078fea; }
